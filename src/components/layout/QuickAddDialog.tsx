@@ -139,14 +139,19 @@ export function QuickAddDialog() {
           .replace(/^(- \[[ x]\]|\[[ x]\]|(todo|tugas|task):)\s*/i, '')
           .trim() || rawText
 
+        const resolvedProjectId =
+          selectedProjectId === '__inbox__'
+            ? null
+            : selectedProjectId || projects[0]?.id || null
+
         addTask({
-          projectId: selectedProjectId || (projects[0]?.id ?? 'inbox'),
+          projectId: resolvedProjectId,
           title: cleanedTitle,
           status: 'todo',
           order: 0,
           priority: taskPriority,
           dueDate: calculateDueDate(),
-        } as any)
+        })
 
         addToast({ type: 'success', message: 'Tugas baru berhasil ditambahkan!' })
         setOpen(false)
@@ -348,10 +353,17 @@ export function QuickAddDialog() {
                   onChange={(e) => setSelectedProjectId(e.target.value)}
                   className="bg-transparent text-xs font-medium text-gray-700 outline-none cursor-pointer"
                 >
-                  <option value="">Proyek Utama</option>
-                  {projects.map(p => (
-                    <option key={p.id} value={p.id}>{p.title}</option>
-                  ))}
+                  {projects.length === 0 ? (
+                    <option value="">Inbox Tugas (Tanpa Proyek)</option>
+                  ) : (
+                    <>
+                      <option value="">Proyek Utama ({projects[0].title})</option>
+                      <option value="__inbox__">Inbox Tugas (Tanpa Proyek)</option>
+                      {projects.map(p => (
+                        <option key={p.id} value={p.id}>{p.title}</option>
+                      ))}
+                    </>
+                  )}
                 </select>
               </div>
 

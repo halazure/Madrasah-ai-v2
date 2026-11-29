@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { Button } from "../../components/ui/Button"
 import { PageHeader } from "../../components/ui/PageHeader"
 import { MetadataRow } from "../../components/ui/MetadataRow"
-import { Search, Network, Maximize, List, Book, FileText, Briefcase, PenTool, Hash, X, ArrowRight, User, Sparkles } from "lucide-react"
+import { Search, Network, Maximize, List, Book, FileText, Briefcase, PenTool, Hash, X, ArrowRight, User, Sparkles, Quote } from "lucide-react"
 import * as d3 from "d3"
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph"
 import { useNotesStore } from "../../store/notesStore"
@@ -48,7 +48,9 @@ export function KnowledgeGraphPage() {
   const drafts = useWritingStore(state => state.drafts)
   const projects = useProjectsStore(state => state.projects)
   const books = useLibraryStore(state => state.books)
+  const authors = useLibraryStore(state => state.authors)
   const concepts = useKnowledgeStore(state => state.concepts)
+  const fragments = useKnowledgeStore(state => state.sourceFragments)
   const storedRelations = useKnowledgeStore(state => state.relations)
   
   // State
@@ -173,19 +175,42 @@ export function KnowledgeGraphPage() {
   const nodeDetails = useMemo(() => {
     if (!selectedNode) return null;
     if (selectedNode.type === 'note') {
-      return notes.find(n => n.id === selectedNode.id);
+      return notes.find(n => n.id === selectedNode.id) || null;
     }
     if (selectedNode.type === 'writing') {
-      return drafts.find(d => d.id === selectedNode.id);
+      return drafts.find(d => d.id === selectedNode.id) || null;
     }
     if (selectedNode.type === 'project') {
-      return projects.find(p => p.id === selectedNode.id);
+      return projects.find(p => p.id === selectedNode.id) || null;
     }
     if (selectedNode.type === 'book') {
-      return books.find(b => b.id === selectedNode.id);
+      const book = books.find(b => b.id === selectedNode.id);
+      if (!book) return null;
+      const author = book.authorId ? authors.find(a => a.id === book.authorId) : null;
+      return {
+        description: `${author?.name || 'Penulis tidak diketahui'} · ${book.progress}/${book.totalPages || '?'} hal`,
+      };
+    }
+    if (selectedNode.type === 'concept') {
+      const concept = concepts.find(c => c.id === selectedNode.id);
+      if (!concept) return null;
+      return {
+        description: concept.definition || (concept.aliases.length > 0 ? `Alias: ${concept.aliases.join(', ')}` : undefined),
+      };
+    }
+    if (selectedNode.type === 'source_fragment') {
+      const fragment = fragments.find(f => f.id === selectedNode.id);
+      if (!fragment) return null;
+      return {
+        description: `"${fragment.quote}"${fragment.location ? ` (${fragment.location})` : ''}`,
+      };
+    }
+    if (selectedNode.type === 'author') {
+      const count = books.filter(b => b.authorId === selectedNode.id).length;
+      return { description: `${count} karya dalam pustaka pribadi Anda.` };
     }
     return null;
-  }, [selectedNode, notes, drafts, projects, books]);
+  }, [selectedNode, notes, drafts, projects, books, authors, concepts, fragments]);
 
   useEffect(() => {
     if (viewMode !== 'graph') return;
@@ -319,12 +344,13 @@ export function KnowledgeGraphPage() {
         if (searchTerm && !isMatched) return '#f3f4f6'; // dim
         
         switch(d.type) {
-          case 'note': return '#111827'    // Slate 900
-          case 'writing': return '#374151' // Slate 700
-          case 'project': return '#1f2937' // Slate 800
-          case 'book': return '#4b5563'    // Slate 600
-          case 'concept': return '#6b7280' // Slate 500
-          case 'author': return '#9ca3af'  // Slate 400
+          case 'note': return '#111827'           // Slate 900
+          case 'project': return '#1f2937'        // Slate 800
+          case 'writing': return '#374151'        // Slate 700
+          case 'book': return '#4b5563'           // Slate 600
+          case 'concept': return '#6b7280'        // Slate 500
+          case 'source_fragment': return '#71717a'// Zinc 500
+          case 'author': return '#9ca3af'         // Slate 400
           default: return '#6b7280'
         }
       })
@@ -425,6 +451,7 @@ export function KnowledgeGraphPage() {
       case 'concept': return <Hash className="w-4 h-4 text-gray-900" />
       case 'book': return <Book className="w-4 h-4 text-gray-900" />
       case 'author': return <User className="w-4 h-4 text-gray-900" />
+      case 'source_fragment': return <Quote className="w-4 h-4 text-gray-900" />
       default: return <Network className="w-4 h-4 text-gray-600" />
     }
   }
@@ -530,6 +557,9 @@ export function KnowledgeGraphPage() {
                 </button>
                 <button onClick={() => toggleFilter('author')} className={cn("px-2.5 py-1 text-xs font-medium rounded-lg flex items-center gap-1 transition-all whitespace-nowrap", filters.author ? "bg-gray-900 text-white font-semibold" : "bg-transparent text-gray-600 hover:bg-gray-100")}>
                   <User className="w-3.5 h-3.5" /> <span>Penulis</span>
+                </button>
+                <button onClick={() => toggleFilter('source_fragment')} className={cn("px-2.5 py-1 text-xs font-medium rounded-lg flex items-center gap-1 transition-all whitespace-nowrap", filters.source_fragment ? "bg-gray-900 text-white font-semibold" : "bg-transparent text-gray-600 hover:bg-gray-100")}>
+                  <Quote className="w-3.5 h-3.5" /> <span>Fragmen</span>
                 </button>
               </div>
               

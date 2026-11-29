@@ -206,6 +206,8 @@ export interface Task extends SyncMetadata {
   projectId: UUID | null;
   title: string;
   status: TaskStatus;
+  priority?: 'normal' | 'high';
+  dueDate?: number;
   order: number;
   createdAt: number;
 }

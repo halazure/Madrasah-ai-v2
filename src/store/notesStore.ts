@@ -5,13 +5,15 @@ import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { generateEmbedding } from '../lib/semanticSearch';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { resolveNoteTagIds } from '../utils/storeIntegrity';
+import { cleanupAfterNoteDelete } from './cascadeCleanup';
 
 interface NotesState {
   notes: Note[];
   folders: Folder[];
   tags: Tag[];
   
-  addNote: (note: Omit<Note, 'id' | 'createdAt' | keyof SyncMetadata>) => string;
+  addNote: (note: Omit<Note, 'id' | 'createdAt' | keyof SyncMetadata> & { id?: string }) => string;
   updateNote: (id: string, note: Partial<Note>) => void;
   deleteNote: (id: string) => void;
 
@@ -32,15 +34,20 @@ export const useNotesStore = create<NotesState>()(
       tags: [],
       
       addNote: (noteData) => {
-        const id = crypto.randomUUID();
+        const id = noteData.id || crypto.randomUUID();
+        const normalizedTags = resolveNoteTagIds(
+          noteData.tags,
+          get().tags,
+          (name) => get().addTag(name)
+        );
         const newNote: Note = {
           type: 'fleeting',
           status: 'unprocessed',
           ...noteData,
+          tags: normalizedTags,
           id,
           createdAt: Date.now(),
           ...createSyncMetadata(),
-          
         };
         set((state) => ({
           notes: [newNote, ...state.notes]
@@ -49,9 +56,20 @@ export const useNotesStore = create<NotesState>()(
       },
       
       updateNote: (id, noteData) => {
+        const normalizedTags =
+          noteData.tags !== undefined
+            ? resolveNoteTagIds(noteData.tags, get().tags, (name) => get().addTag(name))
+            : undefined;
         set((state) => ({
           notes: state.notes.map(n =>
-            n.id === id ? { ...n, ...noteData, ...updateSyncMetadata(n) } : n
+            n.id === id
+              ? {
+                  ...n,
+                  ...noteData,
+                  ...(normalizedTags !== undefined ? { tags: normalizedTags } : {}),
+                  ...updateSyncMetadata(n),
+                }
+              : n
           )
         }));
       },
@@ -60,6 +78,7 @@ export const useNotesStore = create<NotesState>()(
         set((state) => ({
           notes: state.notes.filter(n => n.id !== id)
         }));
+        cleanupAfterNoteDelete(id);
       },
 
       addFolder: (name, parentId = null) => {
@@ -74,12 +93,14 @@ export const useNotesStore = create<NotesState>()(
       },
 
       updateFolder: (id, name) => set((state) => ({
-        folders: state.folders.map(f => f.id === id ? { ...f, name } : f)
+        folders: state.folders.map(f =>
+          f.id === id ? { ...f, name, ...updateSyncMetadata(f) } : f
+        )
       })),
 
       deleteFolder: (id) => set((state) => ({
         folders: state.folders.filter(f => f.id !== id),
-        notes: state.notes.map(n => n.folderId === id ? { ...n, folderId: null } : n)
+        notes: state.notes.map(n => n.folderId === id ? { ...n, folderId: null, ...updateSyncMetadata(n) } : n)
       })),
 
       addTag: (name) => {

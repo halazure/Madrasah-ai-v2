@@ -58,7 +58,6 @@ export function scanTextForEntities(text: string, currentEntityId?: string): Det
   const authors = useLibraryStore.getState().authors;
   const drafts = useWritingStore.getState().drafts;
   const projects = useProjectsStore.getState().projects;
-  const competencies = useCurriculumStore.getState().competencies;
 
   const results: DetectedEntity[] = [];
   const addedIds = new Set<string>();
@@ -522,16 +521,21 @@ export function getAutoLinkedRelationsForEntity(entityId: string) {
   const relations = useKnowledgeStore.getState().relations;
   const notes = useNotesStore.getState().notes;
   const concepts = useKnowledgeStore.getState().concepts;
+  const fragments = useKnowledgeStore.getState().sourceFragments;
   const books = useLibraryStore.getState().books;
   const authors = useLibraryStore.getState().authors;
   const drafts = useWritingStore.getState().drafts;
   const projects = useProjectsStore.getState().projects;
+  const competencies = useCurriculumStore.getState().competencies;
+  const decks = useReviewStore.getState().decks;
 
   const getEntityInfo = (id: string): { label: string; type: NodeType } => {
     const n = notes.find(x => x.id === id);
     if (n) return { label: n.title, type: 'note' };
     const c = concepts.find(x => x.id === id);
     if (c) return { label: c.name, type: 'concept' };
+    const f = fragments.find(x => x.id === id);
+    if (f) return { label: `Frg: ${f.quote.slice(0, 32)}...`, type: 'source_fragment' };
     const b = books.find(x => x.id === id);
     if (b) return { label: b.title, type: 'book' };
     const a = authors.find(x => x.id === id);
@@ -540,6 +544,10 @@ export function getAutoLinkedRelationsForEntity(entityId: string) {
     if (d) return { label: d.title, type: 'writing' };
     const p = projects.find(x => x.id === id);
     if (p) return { label: p.title, type: 'project' };
+    const comp = competencies.find(x => x.id === id);
+    if (comp) return { label: comp.title, type: 'concept' };
+    const deck = decks.find(x => x.id === id);
+    if (deck) return { label: `Dek: ${deck.name}`, type: 'note' };
     return { label: 'Node', type: 'concept' };
   };
 

@@ -4,16 +4,18 @@ import { Project, Task, TaskStatus } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterIdsDelete } from './cascadeCleanup';
 
 interface ProjectsState {
   projects: Project[];
   tasks: Task[];
   
-  addProject: (project: Omit<Project, 'id' | 'createdAt' | keyof SyncMetadata>) => string;
+  addProject: (project: Omit<Project, 'id' | 'createdAt' | keyof SyncMetadata> & { id?: string }) => string;
   updateProject: (id: string, project: Partial<Project>) => void;
   deleteProject: (id: string) => void;
   
-  addTask: (task: Omit<Task, 'id' | 'createdAt' | keyof SyncMetadata>) => void;
+  addTask: (task: Omit<Task, 'id' | 'createdAt' | keyof SyncMetadata>) => string;
+  updateTask: (id: string, updates: Partial<Task>) => void;
   updateTaskStatus: (id: string, status: TaskStatus) => void;
   updateTaskTitle: (id: string, title: string) => void;
   deleteTask: (id: string) => void;
@@ -26,13 +28,12 @@ export const useProjectsStore = create<ProjectsState>()(
       tasks: [],
       
       addProject: (projectData) => {
-        const id = crypto.randomUUID();
+        const id = projectData.id || crypto.randomUUID();
         const newProject: Project = {
           ...projectData,
           id,
           createdAt: Date.now(),
           ...createSyncMetadata(),
-          
         };
         set((state) => ({
           projects: [newProject, ...state.projects]
@@ -53,27 +54,37 @@ export const useProjectsStore = create<ProjectsState>()(
           projects: state.projects.filter(p => p.id !== id),
           tasks: state.tasks.filter(t => t.projectId !== id),
         }));
+        cleanupAfterIdsDelete([id]);
       },
 
-      addTask: (taskData) => set((state) => {
-        return {
+      addTask: (taskData) => {
+        const id = crypto.randomUUID();
+        set((state) => ({
           tasks: [
             ...state.tasks,
             {
               ...taskData,
-              id: crypto.randomUUID(),
+              id,
               createdAt: Date.now(),
-          ...createSyncMetadata(),
-              
+              ...createSyncMetadata(),
             }
           ]
-        }
-      }),
+        }));
+        return id;
+      },
+
+      updateTask: (id, updates) => set((state) => ({
+        tasks: state.tasks.map(t =>
+          t.id === id
+            ? { ...t, ...updates, ...updateSyncMetadata(t) }
+            : t
+        )
+      })),
 
       updateTaskStatus: (id, status) => set((state) => ({
         tasks: state.tasks.map(t => 
           t.id === id 
-            ? { ...t, status,  } 
+            ? { ...t, status, ...updateSyncMetadata(t) } 
             : t
         )
       })),
@@ -81,7 +92,7 @@ export const useProjectsStore = create<ProjectsState>()(
       updateTaskTitle: (id, title) => set((state) => ({
         tasks: state.tasks.map(t => 
           t.id === id 
-            ? { ...t, title,  } 
+            ? { ...t, title, ...updateSyncMetadata(t) } 
             : t
         )
       })),

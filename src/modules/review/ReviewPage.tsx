@@ -136,14 +136,13 @@ export function ReviewPage() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Catatan Sumber (Wajib)</label>
+              <label className="text-sm font-medium text-gray-700">Catatan Sumber (Opsional)</label>
               <select 
                 value={noteId}
                 onChange={(e) => setNoteId(e.target.value)}
                 className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-transparent px-3 py-1 text-base md:text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950" 
-                required
               >
-                <option value="" disabled>Pilih catatan sumber...</option>
+                <option value="">Tanpa Catatan Sumber (Umum)</option>
                 {notes.map(n => (
                   <option key={n.id} value={n.id}>{n.title}</option>
                 ))}

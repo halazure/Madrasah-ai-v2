@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
-import { ArrowLeft, Trash2, Plus, LayoutList, CheckCircle2, Circle, Edit2, Target, Clock, Network, Brain, Book, FileText, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, Trash2, Plus, LayoutList, CheckCircle2, Circle, Edit2, Target, Clock, Network, Brain, Book, FileText, ArrowUpRight, Flag } from "lucide-react";
 import { useProjectsStore } from "../../store/projectsStore";
 import { useKnowledgeStore } from "../../store/knowledgeStore";
 import { useNotesStore } from "../../store/notesStore";
@@ -339,9 +339,24 @@ export function ProjectDetailPage() {
                          </div>
                        ) : (
                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                           <h4 className={cn("font-medium text-sm pt-2.5 sm:pt-0 transition-colors", task.status === 'done' ? 'text-gray-400 line-through' : 'text-gray-900')}>
-                             {task.title}
-                           </h4>
+                           <div className="min-w-0 flex-1">
+                             <h4 className={cn("font-medium text-sm pt-2.5 sm:pt-0 transition-colors", task.status === 'done' ? 'text-gray-400 line-through' : 'text-gray-900')}>
+                               {task.title}
+                             </h4>
+                             {(task.priority === 'high' || task.dueDate) && (
+                               <MetadataRow
+                                 className="mt-1"
+                                 items={[
+                                   task.priority === 'high' ? (
+                                     <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
+                                       <Flag className="w-3 h-3" /> Prioritas Tinggi
+                                     </span>
+                                   ) : false,
+                                   task.dueDate ? `Tenggat ${new Date(task.dueDate).toLocaleDateString('id-ID')}` : false,
+                                 ]}
+                               />
+                             )}
+                           </div>
                            
                            <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
                              <select

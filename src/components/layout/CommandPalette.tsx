@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, FileText, PenLine, Briefcase, Book, Network, Brain, Plus, Command, CornerDownLeft, Loader2 } from "lucide-react";
+import { Search, FileText, PenLine, Briefcase, Book, Network, Brain, BrainCircuit, Milestone, Command, CornerDownLeft, Loader2 } from "lucide-react";
 import { Dialog, DialogContent } from "../ui/Dialog";
 import { VoiceInputButton } from "../ui/VoiceInputButton";
 import { useNotesStore } from "../../store/notesStore";
@@ -8,8 +8,8 @@ import { useWritingStore } from "../../store/writingStore";
 import { useProjectsStore } from "../../store/projectsStore";
 import { useReviewStore } from "../../store/reviewStore";
 import { useLibraryStore } from "../../store/libraryStore";
-import { useUIStore } from "../../store/uiStore";
-import { cn } from "../../utils/cn";
+import { useKnowledgeStore } from "../../store/knowledgeStore";
+import { useCurriculumStore } from "../../store/curriculumStore";
 import { searchSemantic, SemanticSearchResult, useSemanticSearchStore } from "../../lib/semanticSearch";
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -22,6 +22,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const projects = useProjectsStore(state => state.projects);
   const decks = useReviewStore(state => state.decks);
   const books = useLibraryStore(state => state.books);
+  const authors = useLibraryStore(state => state.authors);
+  const concepts = useKnowledgeStore(state => state.concepts);
+  const paths = useCurriculumStore(state => state.paths);
 
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
   const [isSearchingSemantic, setIsSearchingSemantic] = useState(false);
@@ -98,8 +101,31 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     });
 
     books.forEach(book => {
-      if (book.title.toLowerCase().includes(term)) {
-        results.push({ id: book.id, title: book.title, type: "Pustaka", icon: Book, action: () => handleSelect(`/library/${book.id}`) });
+      const author = book.authorId ? authors.find(a => a.id === book.authorId) : null;
+      if (book.title.toLowerCase().includes(term) || (author && author.name.toLowerCase().includes(term))) {
+        results.push({ id: book.id, title: book.title, type: author ? `Pustaka · ${author.name}` : "Pustaka", icon: Book, action: () => handleSelect(`/library/${book.id}`) });
+      }
+    });
+
+    concepts.forEach(concept => {
+      if (
+        concept.name.toLowerCase().includes(term) ||
+        concept.definition.toLowerCase().includes(term) ||
+        concept.aliases.some(a => a.toLowerCase().includes(term))
+      ) {
+        results.push({ id: concept.id, title: concept.name, type: 'Konsep', icon: BrainCircuit, action: () => handleSelect(`/graph/${concept.id}`) });
+      }
+    });
+
+    paths.forEach(path => {
+      if (path.title.toLowerCase().includes(term) || path.description.toLowerCase().includes(term)) {
+        results.push({ id: path.id, title: path.title, type: 'Kurikulum', icon: Milestone, action: () => handleSelect(`/curriculum/${path.id}`) });
+      }
+    });
+
+    decks.forEach(deck => {
+      if (deck.name.toLowerCase().includes(term) || deck.description.toLowerCase().includes(term)) {
+        results.push({ id: deck.id, title: deck.name, type: 'Dek Ulasan', icon: Brain, action: () => handleSelect(`/review/${deck.id}`) });
       }
     });
 

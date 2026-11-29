@@ -99,13 +99,14 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
     │   └── semanticSearch.ts # Pencarian makna lokal berbasis Transformers.js
     ├── store/                # Zustand stores + persistensi IndexedDB
     │   ├── authStore.ts      # Nama ruang kerja lokal & akses instan
+    │   ├── cascadeCleanup.ts # Orkestrator pembersihan lintas-store saat entitas dihapus
     │   ├── curriculumStore.ts# Jalur belajar, fase, dan kompetensi
     │   ├── graphStore.ts     # Status visualisasi dan filter graf
     │   ├── indexedDbStorage.ts # Registri 8 object store `madrasah_db`, backup JSON v2, & diagnostik kuota
     │   ├── knowledgeStore.ts # Konsep atomik, fragmen sumber, dan relasi
     │   ├── libraryStore.ts   # Pustaka buku/kitab/artikel/modul, penulis, kategori, & log baca
-    │   ├── notesStore.ts     # Catatan Zettelkasten, folder, tag, dan indeks semantik
-    │   ├── projectsStore.ts  # Proyek dan daftar tugas
+    │   ├── notesStore.ts     # Catatan Zettelkasten, folder, tag (UUID kanonis), dan indeks semantik
+    │   ├── projectsStore.ts  # Proyek dan daftar tugas (termasuk tugas Inbox mandiri)
     │   ├── publishingStore.ts# Pengaturan endpoint webhook penerbitan
     │   ├── reviewStore.ts    # Dek flashcard dan penjadwalan SM-2
     │   ├── syncStateStore.ts # Status penyimpanan lokal & waktu simpan terakhir
@@ -113,8 +114,8 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
     │   ├── toastStore.ts     # Antrean notifikasi toast
     │   ├── tourStore.ts      # Status onboarding pengguna baru
     │   ├── uiStore.ts        # Kontrol dialog global & status panel samping
-    │   ├── useSyncMigration.ts # Hook backfill relasi AI & migrasi V2 idempoten
-    │   └── writingStore.ts   # Draf Studio Menulis & pipeline 5 tahap
+    │   ├── useSyncMigration.ts # Hook sinkronisasi hidrasi 8 store, migrasi tag/inbox, & backfill relasi AI
+    │   └── writingStore.ts   # Draf Studio Menulis & pipeline 6 tahap
     ├── types/                # Definisi tipe TypeScript global (index.ts)
     ├── utils/                # Utilitas murni & unit test (`node:test`)
     │   ├── autoLinker.ts     # Pemindai entitas otomatis & pembentuk relasi
@@ -125,6 +126,7 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
     │   ├── dataMigrationLogic.ts # Logika murni migrasi fragmen & kalibrasi reliabilitas (+ dataMigrationLogic.test.ts)
     │   ├── imageCompression.ts # Kompresi sampul lokal via HTML5 Canvas
     │   ├── libraryPersistence.ts # Validasi form materi & resolusi sampul aman
+    │   ├── storeIntegrity.ts # Penjaga integritas lintas-store, resolusi tag kanonis, & sanitasi graf (+ storeIntegrity.test.ts)
     │   └── voiceDictation.ts # Sanitasi MIME audio, prompt transkripsi, & penyisipan sadar-kursor (+ voiceDictation.test.ts)
     └── modules/              # Modul halaman fungsional
         ├── analytics/        # AnalyticsPage (Metrik pembelajaran & kecepatan baca)
@@ -151,12 +153,13 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
 | **Bahasa Pemrograman**| TypeScript 5.8 | Deteksi kesalahan tipe secara ketat pada struktur data sebelum kompilasi produksi. |
 | **Gaya Visual** | Tailwind CSS v4 | Utilitas CSS modern dengan ukuran berkas akhir minimal tanpa berkas CSS terpisah. |
 | **Animasi** | Motion (`motion/react`) | Transisi mikro halus berbasis properti compositor (`transform`, `opacity`). |
-| **Manajemen Status** | Zustand 5 | Ringan tanpa boilerplate berlebih, terintegrasi penuh dengan registri 8 *object store* **IndexedDB** (`localforage`). |
-| **Visualisasi & Math**| D3.js, Recharts, KaTeX | D3.js untuk Graf Pengetahuan interaktif; Recharts untuk analitik; KaTeX untuk notasi ilmiah/matematika. |
+| **Manajemen Status** | Zustand 5 | Ringan tanpa boilerplate berlebih, terintegrasi penuh dengan registri 8 *object store* **IndexedDB** (`localforage`) serta kaskade pembersihan relasi terpadu. |
+| **PWA & Luring** | `vite-plugin-pwa` (Workbox) | Sumber tunggal konfigurasi manifes & service worker produksi (`devOptions.enabled: false` agar aman dari cache basi saat pengembangan). |
+| **Visualisasi & Math**| D3.js, Recharts, KaTeX | D3.js untuk Graf Pengetahuan interaktif (disanitasi referensial); Recharts untuk analitik; KaTeX untuk notasi ilmiah/matematika. |
 | **Pencarian Lokal** | Transformers.js (`@xenova/transformers`) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. |
-| **Server Samping** | Express.js & `tsx` | Melayani 12 rute API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
+| **Server Samping** | Express.js & `tsx` | Melayani 12 endpoint API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
 | **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`. |
-| **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, dan utilitas dikte suara. |
+| **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, integritas lintas-store, dan utilitas dikte suara. |
 
 ---
 

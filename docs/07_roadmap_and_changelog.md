@@ -44,6 +44,13 @@ Perbaikan integritas epistemik di atas fondasi Fase 1 (rincian: `docs/10_tadib_l
 
 ## 7.2 Riwayat Perubahan (Changelog)
 
+### v1.2.6 (November 2026)
+* **Harmonisasi Lintas Modul & Integritas Referensial (`storeIntegrity.ts` & `cascadeCleanup.ts`)**:
+  - **Sinkronisasi Hidrasi 8 Store & Migrasi Otomatis (`useSyncMigration.ts`)**: Menunggu hidrasi asinkron seluruh 8 *object store* IndexedDB sebelum menjalankan backfill `syncStatus`, menormalkan literal tag catatan menjadi `Tag.id` UUID kanonis, mengonversi nilai warisan `task.projectId === 'inbox'` ke `null`, dan menjalankan audit relasi AI secara aman.
+  - **Kaskade Penghapusan Lintas Store (`cascadeCleanup.ts`)**: Menghapus catatan, buku, draf, proyek, jalur/fase/kompetensi kurikulum, konsep, atau dek ulasan otomatis membersihkan referensi yatim (*relations*, `sourceFragments`, `outputIds`, `bookIds`, `noteId`, `conceptId`, `authorId`) di seluruh store terkait.
+  - **Inbox Tugas & Skema `Task` Lengkap (`QuickAddDialog.tsx`, `ProjectsPage.tsx`, `ProjectDetailPage.tsx`)**: Menambahkan field resmi `priority` dan `dueDate` pada `Task`, menghilangkan string ajaib `'inbox'` maupun *type cast* `as any`, serta menghadirkan panel **Inbox Tugas** pada `ProjectsPage` untuk tugas mandiri tanpa proyek.
+  - **Penyelarasan Graf Pengetahuan, Review, Command Palette & PWA**: Menambahkan filter simpul `Fragmen` (`source_fragment`) dan sanitasi graf referensial (`sanitizeGraphElements`) pada `useKnowledgeGraph.ts`/`KnowledgeGraphPage.tsx`, mengizinkan pembuatan dek ulasan tanpa catatan sumber wajib, memperluas indeks `CommandPalette` ke Konsep/Kurikulum/Dek Ulasan/Penulis, menormalkan pemulihan cadangan v2 untuk membersihkan seluruh domain store, serta menjadikan `vite-plugin-pwa` sumber tunggal manifes & Service Worker (`devOptions.enabled: false`).
+
 ### v1.2.5 (November 2026)
 * **Finishing UI/UX Monokrom, Konsistensi Tipografi & Perbaikan Drawer Mobile**:
   - **Perbaikan Header Drawer `MobileNav.tsx`**: Memecah header laci navigasi seluler menjadi tata letak 2 baris bersih (Baris 1: lencana `[M]`, judul `Madrasah`, `<GlobalSyncBadge compact />`, nama ruang kerja, dan tombol tutup `X` `44×44px`; Baris 2: strip 3 tombol aksi cepat berlabel *Dikte*, *Kilat*, *Cari* `min-h-[44px]`) sehingga bebas tabrakan pada layar selebar `360px–390px`.

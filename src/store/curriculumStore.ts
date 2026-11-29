@@ -4,6 +4,7 @@ import { LearningPath, Phase, Competency } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterIdsDelete } from './cascadeCleanup';
 
 interface CurriculumState {
   paths: LearningPath[];
@@ -16,7 +17,7 @@ interface CurriculumState {
   addPhase: (phase: Omit<Phase, 'id' | keyof SyncMetadata> & { id?: string }) => void;
   updatePhase: (id: string, updates: Partial<Phase>) => void;
   deletePhase: (id: string) => void;
-  addCompetency: (comp: Omit<Competency, 'id' | keyof SyncMetadata>) => void;
+  addCompetency: (comp: Omit<Competency, 'id' | keyof SyncMetadata> & { id?: string }) => string;
   updateCompetency: (id: string, updates: Partial<Competency>) => void;
   deleteCompetency: (id: string) => void;
 }
@@ -47,10 +48,21 @@ export const useCurriculumStore = create<CurriculumState>()(
       })),
 
       deletePath: (id) => {
+        const current = get();
+        const removedPhaseIds = current.phases
+          .filter(ph => ph.pathId === id)
+          .map(ph => ph.id);
+        const removedPhaseSet = new Set(removedPhaseIds);
+        const removedCompIds = current.competencies
+          .filter(c => removedPhaseSet.has(c.phaseId))
+          .map(c => c.id);
+
         set((state) => ({
           paths: state.paths.filter(p => p.id !== id),
-          phases: state.phases.filter(ph => ph.pathId !== id)
+          phases: state.phases.filter(ph => ph.pathId !== id),
+          competencies: state.competencies.filter(c => !removedPhaseSet.has(c.phaseId)),
         }));
+        cleanupAfterIdsDelete([id, ...removedPhaseIds, ...removedCompIds]);
       },
 
       addPhase: (phase) => {
@@ -71,21 +83,27 @@ export const useCurriculumStore = create<CurriculumState>()(
       })),
 
       deletePhase: (id) => {
+        const removedCompIds = get().competencies
+          .filter(c => c.phaseId === id)
+          .map(c => c.id);
         set((state) => ({
           phases: state.phases.filter(ph => ph.id !== id),
           competencies: state.competencies.filter(c => c.phaseId !== id)
         }));
+        cleanupAfterIdsDelete([id, ...removedCompIds]);
       },
 
       addCompetency: (comp) => {
+        const id = comp.id || crypto.randomUUID();
         const newComp = {
           ...comp,
-          id: crypto.randomUUID(),
+          id,
           ...createSyncMetadata(),
         };
         set((state) => ({
           competencies: [...state.competencies, newComp]
         }));
+        return id;
       },
 
       updateCompetency: (id, updates) => set((state) => ({
@@ -98,6 +116,7 @@ export const useCurriculumStore = create<CurriculumState>()(
         set((state) => ({
           competencies: state.competencies.filter(c => c.id !== id)
         }));
+        cleanupAfterIdsDelete([id]);
       },
     }),
     {

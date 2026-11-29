@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { Book, Author, Category, ReadingLog, SyncMetadata } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterBookDelete } from './cascadeCleanup';
 
 interface LibraryState {
   books: Book[];
@@ -11,7 +12,7 @@ interface LibraryState {
   readingLogs: ReadingLog[];
   
   // Actions
-  addBook: (book: Omit<Book, 'id' | 'createdAt' | keyof SyncMetadata>) => string;
+  addBook: (book: Omit<Book, 'id' | 'createdAt' | keyof SyncMetadata> & { id?: string }) => string;
   updateBook: (id: string, book: Partial<Book>) => void;
   deleteBook: (id: string) => void;
   
@@ -31,7 +32,7 @@ export const useLibraryStore = create<LibraryState>()(
       readingLogs: [],
       
       addBook: (bookData) => {
-        const id = crypto.randomUUID();
+        const id = bookData.id || crypto.randomUUID();
         const newBook: Book = {
           ...bookData,
           id,
@@ -58,6 +59,7 @@ export const useLibraryStore = create<LibraryState>()(
           // Also clean up reading logs for deleted book
           readingLogs: (state.readingLogs || []).filter(l => l.bookId !== id)
         }));
+        cleanupAfterBookDelete(id);
       },
 
       addAuthor: (name) => {

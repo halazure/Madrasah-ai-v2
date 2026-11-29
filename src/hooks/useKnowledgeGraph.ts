@@ -7,8 +7,9 @@ import { useLibraryStore } from "../store/libraryStore";
 import { useKnowledgeStore } from "../store/knowledgeStore";
 import { useCurriculumStore } from "../store/curriculumStore";
 import { useReviewStore } from "../store/reviewStore";
-import { Node, Edge, Relation, RelationCreator } from "../types";
+import { Node, Edge, RelationCreator } from "../types";
 import { scanTextForEntities } from "../utils/autoLinker";
+import { sanitizeGraphElements } from "../utils/storeIntegrity";
 
 export function useKnowledgeGraph() {
   const storeNodes = useGraphStore(state => state.nodes);
@@ -48,6 +49,8 @@ export function useKnowledgeGraph() {
       confidenceScore: number = 1,
       createdBy: RelationCreator = 'user'
     ) => {
+      if (!source || !target || source === target) return;
+      if (!nodeSet.has(source) || !nodeSet.has(target)) return;
       const edgeId = `${source}-${target}`;
       if (!edgeSet.has(edgeId)) {
         edgeSet.add(edgeId);
@@ -95,7 +98,15 @@ export function useKnowledgeGraph() {
       addNodeIfMissing(fragment.id, `Frg: ${shortQuote}`, 'source_fragment');
     });
 
-    // 2. Add explicit stored relations
+    competencies.forEach(comp => {
+      addNodeIfMissing(comp.id, comp.title || 'Kompetensi', 'concept');
+    });
+
+    decks.forEach(deck => {
+      addNodeIfMissing(deck.id, `Dek: ${deck.name || 'Ulasan'}`, 'note');
+    });
+
+    // 2. Add explicit stored relations (only between registered nodes)
     relations.forEach(rel => {
       addEdgeIfMissing(rel.sourceNodeId, rel.targetNodeId, rel.relationType, rel.verifiedBySystem, rel.confidenceScore, rel.createdBy);
     });
@@ -168,6 +179,11 @@ export function useKnowledgeGraph() {
           addEdgeIfMissing(comp.id, bId, 'studies_book');
         });
       }
+      if (comp.outputIds) {
+        comp.outputIds.forEach(oId => {
+          addEdgeIfMissing(comp.id, oId, 'applies');
+        });
+      }
       const autoEntities = scanTextForEntities(comp.title, comp.id);
       autoEntities.forEach(ent => {
         addEdgeIfMissing(comp.id, ent.id, ent.relationType, false, ent.confidence, 'ai_agent');
@@ -178,9 +194,12 @@ export function useKnowledgeGraph() {
       if (deck.noteId) {
         addEdgeIfMissing(deck.id, deck.noteId, 'reviews_note');
       }
+      if (deck.conceptId) {
+        addEdgeIfMissing(deck.id, deck.conceptId, 'reviews_concept');
+      }
     });
 
-    return { nodes, edges };
+    return sanitizeGraphElements(nodes, edges);
   }, [storeNodes, storeEdges, notes, drafts, projects, books, authors, concepts, fragments, relations, competencies, decks]);
 }
 

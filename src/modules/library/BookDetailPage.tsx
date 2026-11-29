@@ -382,6 +382,7 @@ export function BookDetailPage() {
       console.warn('Auto link failed:', err);
     }
 
+    useNotesStore.getState().indexNote(noteId);
     addToast({ type: 'success', message: 'Catatan rangkuman literatur berhasil disimpan!' });
     setIsSummarizeOpen(false);
     setSummaryResult(null);

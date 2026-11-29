@@ -4,13 +4,14 @@ import { Button } from "../../components/ui/Button"
 import { PageHeader } from "../../components/ui/PageHeader"
 import { EmptyState } from "../../components/ui/EmptyState"
 import { MetadataRow } from "../../components/ui/MetadataRow"
-import { Plus, Search, Briefcase, LayoutList, Calendar, CheckCircle2, Clock, Inbox, PlayCircle, Network } from "lucide-react"
+import { Plus, Search, Briefcase, LayoutList, Calendar, CheckCircle2, Circle, Clock, Inbox, PlayCircle, Network, Trash2, Flag } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/Dialog"
 import { useProjectsStore } from "../../store/projectsStore"
 import { useKnowledgeStore } from "../../store/knowledgeStore"
 import { ProjectStatus } from "../../types"
 import { cn } from "../../utils/cn"
 import { autoLinkSingleEntity } from "../../utils/autoLinker"
+import { isInboxTask } from "../../utils/storeIntegrity"
 
 export function ProjectsPage() {
   const navigate = useNavigate()
@@ -26,6 +27,9 @@ export function ProjectsPage() {
   const projects = useProjectsStore(state => state.projects)
   const tasks = useProjectsStore(state => state.tasks)
   const addProject = useProjectsStore(state => state.addProject)
+  const updateTask = useProjectsStore(state => state.updateTask)
+  const updateTaskStatus = useProjectsStore(state => state.updateTaskStatus)
+  const deleteTask = useProjectsStore(state => state.deleteTask)
   const relations = useKnowledgeStore(state => state.relations)
   
   const handleAddProject = (e: any) => {
@@ -39,7 +43,7 @@ export function ProjectsPage() {
       description,
       status,
       dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
-    } as any)
+    })
 
     // Auto-link entities mentioned in project title & description
     try {
@@ -54,6 +58,15 @@ export function ProjectsPage() {
     setStatus('planned')
     setIsAddOpen(false)
   }
+
+  const inboxTasks = useMemo(() => {
+    const projectIds = new Set(projects.map(p => p.id));
+    return tasks.filter(t => {
+      if (!isInboxTask(t, projectIds)) return false;
+      if (!searchQuery.trim()) return true;
+      return t.title.toLowerCase().includes(searchQuery.toLowerCase());
+    });
+  }, [tasks, projects, searchQuery]);
 
   const filteredProjects = useMemo(() => {
     return projects.filter(project => {
@@ -214,6 +227,92 @@ export function ProjectsPage() {
               );
             })}
           </div>
+        )}
+
+        {inboxTasks.length > 0 && (
+          <section className="border border-gray-200 rounded-2xl bg-white p-5 space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-gray-500" />
+                <h2 className="text-base font-bold text-gray-900 font-display">
+                  Inbox Tugas ({inboxTasks.length})
+                </h2>
+              </div>
+              <span className="text-xs font-mono text-gray-500">
+                Tugas mandiri tanpa proyek terkait
+              </span>
+            </div>
+            <div className="space-y-2.5">
+              {inboxTasks.map(task => (
+                <div
+                  key={task.id}
+                  className={cn(
+                    "p-3.5 border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
+                    task.status === 'done'
+                      ? "bg-gray-50 border-gray-200"
+                      : "bg-white border-gray-200 hover:border-gray-300"
+                  )}
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => updateTaskStatus(task.id, task.status === 'done' ? 'todo' : 'done')}
+                      aria-label={task.status === 'done' ? `Tandai "${task.title}" belum selesai` : `Tandai "${task.title}" selesai`}
+                      className={cn(
+                        "min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center shrink-0 transition-colors -ml-1.5 sm:ml-0",
+                        task.status === 'done' ? "text-gray-600" : "text-gray-300 hover:text-gray-700"
+                      )}
+                    >
+                      {task.status === 'done' ? <CheckCircle2 className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className={cn("text-sm font-medium break-words", task.status === 'done' ? "text-gray-400 line-through" : "text-gray-900")}>
+                        {task.title}
+                      </p>
+                      {(task.priority === 'high' || task.dueDate) && (
+                        <MetadataRow
+                          className="mt-1"
+                          items={[
+                            task.priority === 'high' ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
+                                <Flag className="w-3 h-3" /> Prioritas Tinggi
+                              </span>
+                            ) : false,
+                            task.dueDate ? `Tenggat ${new Date(task.dueDate).toLocaleDateString('id-ID')}` : false,
+                          ]}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 pl-9 sm:pl-0">
+                    {projects.length > 0 && (
+                      <select
+                        aria-label={`Pindahkan "${task.title}" ke proyek`}
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) updateTask(task.id, { projectId: e.target.value });
+                        }}
+                        className="h-11 sm:h-8 px-2.5 text-xs font-medium rounded-xl border border-gray-200 bg-white text-gray-700 outline-none cursor-pointer"
+                      >
+                        <option value="">Pindahkan ke proyek...</option>
+                        {projects.map(p => (
+                          <option key={p.id} value={p.id}>{p.title}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteTask(task.id)}
+                      aria-label={`Hapus tugas ${task.title}`}
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
       

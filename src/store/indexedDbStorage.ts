@@ -1,6 +1,7 @@
 import localforage from 'localforage';
 import { StateStorage } from 'zustand/middleware';
 import { useSyncStateStore } from './syncStateStore';
+import { getStoresToClearOnBackupRestore } from '../utils/storeIntegrity';
 
 export const ALL_DOMAIN_STORES = [
   'notes_store',
@@ -418,9 +419,18 @@ export function validateAndPreviewBackup(rawJson: string): BackupSummary {
 export async function importUnifiedBackup(rawJson: string): Promise<BackupSummary> {
   const { stores, preferences, summary } = normalizeIncomingBackup(rawJson);
 
-  for (const [storeName, entries] of Object.entries(stores)) {
+  const storesToClear = getStoresToClearOnBackupRestore(
+    ALL_DOMAIN_STORES,
+    Object.keys(stores)
+  );
+
+  for (const storeName of storesToClear) {
     const instance = getStoreInstance(storeName);
     await instance.clear();
+  }
+
+  for (const [storeName, entries] of Object.entries(stores)) {
+    const instance = getStoreInstance(storeName);
     for (const [key, value] of Object.entries(entries)) {
       const serialized = typeof value === 'string' ? value : JSON.stringify(value);
       await instance.setItem(key, serialized);
@@ -428,6 +438,9 @@ export async function importUnifiedBackup(rawJson: string): Promise<BackupSummar
   }
 
   if (typeof window !== 'undefined' && window.localStorage) {
+    for (const prefKey of LOCAL_PREFERENCE_KEYS) {
+      window.localStorage.removeItem(prefKey);
+    }
     for (const [prefKey, prefVal] of Object.entries(preferences)) {
       if (typeof prefVal === 'string') {
         window.localStorage.setItem(prefKey, prefVal);

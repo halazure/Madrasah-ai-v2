@@ -103,13 +103,21 @@ export function NodeDetailPage() {
     }
   };
 
-  const canOpenEditor = ["book", "note", "writing", "project"].includes(node.type);
+  const canOpenEditor =
+    (node.type === "book" && books.some(b => b.id === node.id)) ||
+    (node.type === "note" && notes.some(n => n.id === node.id)) ||
+    (node.type === "writing" && drafts.some(d => d.id === node.id)) ||
+    (node.type === "project" && projects.some(p => p.id === node.id)) ||
+    (node.type === "concept" && concepts.some(c => c.id === node.id)) ||
+    (node.type === "author" && authors.some(a => a.id === node.id));
 
   const handleOpenEditor = () => {
     if (node.type === "book") navigate(`/library/${node.id}`);
     else if (node.type === "note") navigate(`/notes/${node.id}`);
     else if (node.type === "writing") navigate(`/writing/${node.id}`);
     else if (node.type === "project") navigate(`/projects/${node.id}`);
+    else if (node.type === "concept") navigate("/concepts");
+    else if (node.type === "author") navigate("/library");
   };
 
   const linkedNotes = relatedNodes.filter(n => n.type === "note");

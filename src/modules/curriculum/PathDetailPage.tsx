@@ -94,7 +94,7 @@ export function PathDetailPage() {
         status: 'not-started',
         bookIds: [],
         outputIds: []
-      } as any);
+      });
 
       // Auto-link entities mentioned in competency title
       try {
@@ -201,6 +201,7 @@ export function PathDetailPage() {
       console.warn('Auto link note error:', err);
     }
 
+    useNotesStore.getState().indexNote(noteId);
     addToast({ type: 'success', message: 'Catatan belajar dibuat & ditautkan ke kompetensi!' });
     navigate(`/notes/${noteId}`);
   };

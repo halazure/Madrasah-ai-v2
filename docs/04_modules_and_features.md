@@ -14,8 +14,8 @@ Beranda adalah ruang kendali utama pengguna saat membuka aplikasi pertama kali.
   - **Prioritas Teratas**: Rekomendasi bacaan buku aktif, antrean review flashcard jatuh tempo hari ini, dan progres belajar dalam kurikulum.
   - **Ruang Produksi**: Daftar draf tulisan yang sedang disunting dan proyek aktif yang membutuhkan tindak lanjut.
   - **Catatan Belum Terhubung & Resurfacing Mingguan**: Kartu pasif yang menyoroti catatan/konsep berelasi rendah (0–1 tautan) serta catatan *processed* yang belum disentuh selama >14 hari agar ide lama tidak mengendap.
-  - **Palet Perintah (`Cmd/Ctrl + K`)**: Pencarian instan lintas modul, catatan, konsep, proyek, buku, maupun draf, dilengkapi input dikte suara langsung.
-  - **Tangkapan Kilat Multi-Tab (`QuickAddDialog.tsx`, `Cmd/Ctrl + Shift + I`)**: Modal penangkapan ide instan berbasis bilah tab 4-kategori (*Catatan Inbox*, *Tugas Proyek*, *Ide Tulisan*, *Kutipan Literatur*) dengan heuristik deteksi tipe otomatis, pengindeksan semantik langsung, dikte suara terintegrasi, serta target sentuh minimal `44px`.
+  - **Palet Perintah (`Cmd/Ctrl + K`)**: Pencarian instan lintas modul, catatan, konsep, proyek, buku & penulis, draf, kurikulum, maupun dek ulasan, dilengkapi input dikte suara langsung.
+  - **Tangkapan Kilat Multi-Tab (`QuickAddDialog.tsx`, `Cmd/Ctrl + Shift + I`)**: Modal penangkapan ide instan berbasis bilah tab 4-kategori (*Catatan Inbox*, *Tugas Proyek / Inbox Tugas*, *Ide Tulisan*, *Kutipan Literatur*) dengan heuristik deteksi tipe otomatis, pengisian prioritas/tenggat tugas, pengindeksan semantik langsung, dikte suara terintegrasi, serta target sentuh minimal `44px`.
 
 ### 🎙️ Dikte Suara Hibrida (`VoiceInputButton.tsx` & `useVoiceDictation.ts`)
 Sistem masukan suara monokrom lintas-perangkat yang terintegrasi di **9 titik input utama**:
@@ -72,11 +72,12 @@ Modul pengkristalan unit gagasan abstrak lintas literatur.
 
 ### 📊 Graf Pengetahuan (`KnowledgeGraphPage.tsx`)
 Visualisasi jaring kognitif interaktif berbasis **D3.js**.
-- **Dual Edge Engine**: Menggabungkan relasi eksplisit tersimpan dengan relasi terdeteksi otomatis (`autoLinker.ts`). Relasi AI yang belum diverifikasi manusia digambarkan dengan garis putus-putus dan opasitas proporsional terhadap skor keyakinan (`confidenceScore`).
-- **Kontrol Kanvas & Mobile Bottom Sheet**: Filter tipe simpul (*note*, *book*, *author*, *concept*, *writing*, *project*, *source_fragment*), mode layar penuh, tombol "Tautkan Node", serta laci detail bawah (*bottom sheet*) pada perangkat seluler.
+- **Dual Edge Engine & Sanitasi Referensial**: Menggabungkan relasi eksplisit tersimpan dengan relasi terdeteksi otomatis (`autoLinker.ts`), termasuk kompetensi kurikulum dan dek ulasan sebagai simpul terhubung, serta disanitasi lewat `sanitizeGraphElements` agar tautan yatim maupun *self-loop* tersaring sebelum dirender D3.js. Relasi AI yang belum diverifikasi manusia digambarkan dengan garis putus-putus dan opasitas proporsional terhadap skor keyakinan (`confidenceScore`).
+- **Kontrol Kanvas & Mobile Bottom Sheet**: Filter 7 tipe simpul (*Catatan*, *Tulisan*, *Proyek*, *Konsep*, *Pustaka*, *Penulis*, *Fragmen*), mode layar penuh, tombol "Tautkan Node", navigasi langsung untuk simpul konsep & penulis, serta laci detail bawah (*bottom sheet*) pada perangkat seluler.
 
 ### 🔁 Latihan & Tinjauan (`ReviewPage.tsx` & `ReviewSessionPage.tsx`)
 Sistem *spaced repetition* berbasis sains kognitif untuk retensi jangka panjang.
+- **Pembuatan Dek Fleksibel**: Mendukung dek yang ditautkan ke catatan/konsep sumber maupun dek mandiri umum tanpa catatan sumber wajib (*Catatan Sumber (Opsional)*).
 - **Algoritma SuperMemo-2 (SM-2)**: Menghitung interval pengulangan optimal (`interval`, `repetition`, `efactor`, `dueDate`) per kartu dan dek.
 - **AI Flashcard Generator & Conceptual Grading**: Mengekstrak 5–7 kartu atomik dari catatan atau konsep, dan menilai jawaban pengguna (baik lewat ketikan maupun dikte lisan `VoiceInputButton`) pada skala kualitas 0–5 beserta umpan balik ringkas.
 
@@ -86,7 +87,7 @@ Sistem *spaced repetition* berbasis sains kognitif untuk retensi jangka panjang.
 
 ### 💼 Proyek (`ProjectsPage.tsx` & `ProjectDetailPage.tsx`)
 Manajemen eksekusi nyata agar pengetahuan berbuah karya terukur.
-- **Siklus & Daftar Tugas**: Status proyek (*Planned*, *Active*, *Review*, *Completed*, *Archived*) dan manajemen tugas (`todo`, `in-progress`, `done`) dengan kontrol sentuh `>= 44px` di seluler.
+- **Siklus, Inbox Tugas & Daftar Tugas**: Status proyek (*Planned*, *Active*, *Review*, *Completed*, *Archived*) dan manajemen tugas (`todo`, `in-progress`, `done`, `priority`, `dueDate`) dengan kontrol sentuh `>= 44px` di seluler. Bagian **Inbox Tugas** pada `ProjectsPage.tsx` menampung tugas mandiri (`projectId: null`) dari *Tangkapan Kilat* maupun proyek yang dihapus, lengkap dengan aksi centang selesai, pindah ke proyek, dan hapus.
 - **Auto-Linking**: Pemindaian otomatis judul dan deskripsi proyek untuk menghubungkannya dengan buku, catatan, dan konsep di Graf Pengetahuan.
 
 ### ✍️ Studio Menulis (`WritingPage.tsx` & `WritingDetailPage.tsx`)
@@ -107,7 +108,7 @@ Pusat kendali teknis atas penyimpanan lokal perangkat, indeks vektor AI, migrasi
 - **Backup Terpadu & Portabilitas Data**:
   - **Cadangkan Data (JSON)**: Mengekspor seluruh 8 *object store* IndexedDB beserta preferensi lokal ke format `madrasah-backup-YYYY-MM-DD.json` (`madrasah-local-v2`).
   - **Evakuasi Markdown (ZIP)**: Membundel catatan, tulisan, dan daftar pustaka ke dalam berkas `.zip` terstruktur memakai `JSZip`.
-  - **Pulihkan Data (Impor)**: Memvalidasi berkas JSON backup dan menampilkan dialog ringkasan jumlah entitas sebelum menimpa penyimpanan lokal.
+  - **Pulihkan Data (Impor)**: Memvalidasi berkas JSON backup, menampilkan dialog ringkasan jumlah entitas, lalu membersihkan seluruh `ALL_DOMAIN_STORES` dan preferensi lokal sebelum menimpa penyimpanan lokal secara konsisten.
   - **Zona Bahaya**: Penghapusan total terkonfirmasi terhadap seluruh database lokal dan preferensi.
 - **Bantuan & Tur Interaktif**: Memulai ulang panduan pengenalan antarmuka (`OnboardingTour`).
 - **AI & Pencarian Semantik (Lokal)**: Menampilkan cakupan vektor `Transformers.js` (`indexedNotes`/`totalNotes`, `indexedDrafts`/`totalDrafts`) serta tombol **Indeks Ulang Data** secara inkremental maupun penuh.

@@ -209,7 +209,7 @@ export function ImportCurriculumModal({ isOpen, onClose }: ImportCurriculumModal
             status: 'not-started',
             bookIds: linkedBookIds,
             outputIds: [],
-          } as any);
+          });
         });
       });
 

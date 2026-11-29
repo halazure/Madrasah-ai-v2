@@ -5,11 +5,12 @@ import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { generateEmbedding } from '../lib/semanticSearch';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterDraftDelete } from './cascadeCleanup';
 
 interface WritingState {
   drafts: Draft[];
   
-  addDraft: (draft: Omit<Draft, 'id' | 'createdAt' | 'status' | keyof SyncMetadata> & { status?: Draft['status'] }) => string;
+  addDraft: (draft: Omit<Draft, 'id' | 'createdAt' | 'status' | keyof SyncMetadata> & { id?: string; status?: Draft['status'] }) => string;
   updateDraft: (id: string, draft: Partial<Draft>) => void;
   deleteDraft: (id: string) => void;
   indexDraft: (id: string) => Promise<boolean>;
@@ -21,7 +22,7 @@ export const useWritingStore = create<WritingState>()(
       drafts: [],
       
       addDraft: (draftData) => {
-        const id = crypto.randomUUID();
+        const id = draftData.id || crypto.randomUUID();
         const newDraft: Draft = {
           title: draftData.title,
           content: draftData.content,
@@ -51,6 +52,7 @@ export const useWritingStore = create<WritingState>()(
         set((state) => ({
           drafts: state.drafts.filter(d => d.id !== id)
         }));
+        cleanupAfterDraftDelete(id);
       },
 
       indexDraft: async (id) => {

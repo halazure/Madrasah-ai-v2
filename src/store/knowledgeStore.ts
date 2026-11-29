@@ -4,6 +4,7 @@ import { Concept, SourceFragment, Relation } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterConceptDelete } from './cascadeCleanup';
 
 interface KnowledgeState {
   concepts: Concept[];
@@ -59,6 +60,7 @@ export const useKnowledgeStore = create<KnowledgeState>()(
           concepts: state.concepts.filter((c) => c.id !== id),
           relations: state.relations.filter((r) => r.sourceNodeId !== id && r.targetNodeId !== id)
         }));
+        cleanupAfterConceptDelete(id);
       },
 
       // SourceFragment Actions

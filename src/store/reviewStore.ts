@@ -4,6 +4,7 @@ import { Deck, Flashcard } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
 import { createIndexedDbStorage } from './indexedDbStorage';
+import { cleanupAfterDeckDelete } from './cascadeCleanup';
 
 interface ReviewState {
   decks: Deck[];
@@ -44,6 +45,7 @@ export const useReviewStore = create<ReviewState>()(
           decks: state.decks.filter(d => d.id !== id),
           flashcards: state.flashcards.filter(f => f.deckId !== id),
         }));
+        cleanupAfterDeckDelete(id);
       },
 
       addFlashcard: (flashcardData) => {
