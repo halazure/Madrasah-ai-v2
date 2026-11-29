@@ -15,6 +15,7 @@ import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { ReliabilityBadge, RELIABILITY_LEVELS } from "../../components/ui/ReliabilityBadge";
 import { NoteStatus, NoteType, EpistemicDomain } from "../../types";
 import { MarkdownRenderer } from "../../components/ui/MarkdownRenderer";
+import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
 import { useToastStore } from "../../store/toastStore";
 
 export function NoteDetailPage() {
@@ -89,6 +90,7 @@ export function NoteDetailPage() {
   const [quoteValidationError, setQuoteValidationError] = useState<string | null>(null);
   const rawQuoteRef = useRef<HTMLTextAreaElement>(null);
   const citationRef = useRef<HTMLTextAreaElement>(null);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
   
   const sourceBook = note?.sourceId ? books.find(b => b.id === note.sourceId) : null;
   
@@ -640,7 +642,7 @@ export function NoteDetailPage() {
                 {rawQuote && (
                   <div>
                     <h3 className="text-xs font-semibold text-gray-500 font-mono mb-2">Kutipan Mentah (Arsip)</h3>
-                    <blockquote className="border-l-2 border-gray-300 pl-4 italic text-gray-700 font-serif">
+                    <blockquote className="bg-white border border-gray-200 rounded-xl p-4 italic text-gray-700 font-sans">
                       <MarkdownRenderer>{rawQuote}</MarkdownRenderer>
                     </blockquote>
                   </div>
@@ -656,7 +658,7 @@ export function NoteDetailPage() {
                     <h3 className="text-xs font-semibold text-gray-500 font-mono mb-2">Fragmen Sumber</h3>
                     <div className="space-y-3">
                       {linkedFragments.map((lf: { relation: import("../../types").Relation, fragment: import("../../types").SourceFragment }) => (
-                        <blockquote key={lf.fragment.id} className="border-l-2 border-gray-400 pl-4 italic text-gray-700 font-serif">
+                        <blockquote key={lf.fragment.id} className="bg-white border border-gray-200 rounded-xl p-4 italic text-gray-700 font-sans">
                           <MarkdownRenderer>{lf.fragment.quote}</MarkdownRenderer>
                           <div className="flex flex-wrap items-center gap-2 mt-2 not-italic font-sans">
                             <span className="text-xs text-gray-500">— {lf.fragment.location}</span>
@@ -685,14 +687,27 @@ export function NoteDetailPage() {
                 )}
               </div>
             )}
-            <MarkdownRenderer className="font-serif">{processBidirectionalLinks(content)}</MarkdownRenderer>
+            <MarkdownRenderer className="font-sans">{processBidirectionalLinks(content)}</MarkdownRenderer>
           </div>
         ) : (
           <div className="flex flex-col space-y-6 flex-1 py-4">
             <div className="space-y-2">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                  <div className="space-y-2">
-                   <label className="text-sm font-medium text-gray-700">Kutipan Mentah <span className="text-gray-400 font-normal">(Wajib jika salah satu diisi)</span></label>
+                   <div className="flex items-start justify-between gap-2">
+                     <label className="text-sm font-medium text-gray-700 pt-1">Kutipan Mentah <span className="text-gray-400 font-normal">(Wajib jika salah satu diisi)</span></label>
+                     <VoiceInputButton
+                       targetRef={rawQuoteRef}
+                       value={rawQuote}
+                       onValueChange={(next) => {
+                         setRawQuote(next);
+                         if (quoteValidationError) setQuoteValidationError(null);
+                       }}
+                       variant="compact"
+                       showLanguageToggle={false}
+                       label="Dikte kutipan mentah"
+                     />
+                   </div>
                    <textarea
                      ref={rawQuoteRef}
                      value={rawQuote}
@@ -744,14 +759,14 @@ export function NoteDetailPage() {
                 {linkedFragments.map((lf: { relation: import("../../types").Relation, fragment: import("../../types").SourceFragment }) => (
                   <div key={lf.fragment.id} className="flex items-start justify-between gap-3 bg-white border border-gray-200 rounded-xl p-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm italic text-gray-700 font-serif line-clamp-2">"{lf.fragment.quote}"</p>
+                      <p className="text-sm italic text-gray-700 font-sans line-clamp-2">"{lf.fragment.quote}"</p>
                       <div className="flex flex-wrap items-center gap-2 mt-1.5">
                         <span className="text-xs text-gray-500">{lf.fragment.location}</span>
                         <select
                           aria-label={`Tingkat keandalan fragmen ${lf.fragment.location}`}
                           value={lf.fragment.reliabilityScore}
                           onChange={(e) => updateSourceFragment(lf.fragment.id, { reliabilityScore: parseFloat(e.target.value) })}
-                          className="h-8 sm:h-7 px-2 rounded-lg border border-gray-200 bg-gray-50 text-[11px] font-mono text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-900 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-0 h-11 sm:h-7 px-2.5 rounded-xl sm:rounded-lg border border-gray-200 bg-gray-50 text-xs sm:text-[11px] font-mono text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-900 cursor-pointer"
                         >
                           {RELIABILITY_LEVELS.map((lvl) => (
                             <option key={lvl.score} value={lvl.score}>
@@ -779,7 +794,7 @@ export function NoteDetailPage() {
                         type="button"
                         onClick={() => deleteRelation(lc.relation.id)}
                         aria-label={`Lepas tautan ${lc.concept.name}`}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-900 transition-colors"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center hover:bg-gray-100 rounded-xl sm:rounded-lg text-gray-400 hover:text-gray-900 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -790,11 +805,20 @@ export function NoteDetailPage() {
             </div>
 
             <div className="space-y-2 flex-1 flex flex-col pt-4 border-t border-gray-100">
-              <label className="text-sm font-medium text-gray-700">Inferensi / Opini Sendiri</label>
+              <div className="flex items-start justify-between gap-2">
+                <label className="text-sm font-medium text-gray-700 pt-1">Inferensi / Opini Sendiri</label>
+                <VoiceInputButton
+                  targetRef={contentRef}
+                  value={content}
+                  onValueChange={setContent}
+                  label="Dikte Refleksi"
+                />
+              </div>
               <textarea
+                ref={contentRef}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                className="w-full flex-1 min-h-[300px] py-2 text-base sm:text-lg leading-relaxed text-gray-700 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-serif"
+                className="w-full flex-1 min-h-[300px] py-2 text-base sm:text-lg leading-relaxed text-gray-700 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-sans"
                 placeholder="Tuliskan pemikiran, kesimpulan, atau opini Anda sendiri di sini..."
               />
             </div>
@@ -889,7 +913,7 @@ export function NoteDetailPage() {
                   value={newFragmentQuote}
                   onChange={(e) => setNewFragmentQuote(e.target.value)}
                   rows={4}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 text-sm font-serif placeholder:font-sans"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 text-sm font-sans"
                   placeholder="Tuliskan atau tempelkan kutipan teks asli di sini..."
                 />
               </div>

@@ -3,14 +3,21 @@ import assert from "node:assert/strict";
 import {
   MIN_AUTHOR_SCORE,
   MIN_TITLE_SCORE,
+  applyCatalogCandidateToForm,
   buildArchiveSearchQuery,
   computeAuthorMatchScore,
   computeTitleMatchScore,
   deduplicateAndRankCandidates,
   findDuplicateBook,
+  formatLanguageLabel,
+  inferLanguageFromIsbn,
   isRejectedArchiveEntry,
   normalizeLanguageCode,
+  parseCatalogSearchInput,
+  resolveCandidateLanguage,
   resolveInitialBookProgress,
+  resolveMaterialCoverForSave,
+  validateMaterialForm,
 } from "./bookMetadata";
 import type { Author, Book, BookCandidate } from "../types";
 
@@ -31,7 +38,7 @@ test("rejects derivative titles and same-surname author mismatches", () => {
   );
 });
 
-test("filters Digital Archive journal articles and pirated mirror filenames", () => {
+test("filters Digital Archive journal articles, pirated mirrors, and test uploads", () => {
   assert.equal(
     isRejectedArchiveEntry(
       "32-ijels-111202042-diexsisin",
@@ -49,12 +56,16 @@ test("filters Digital Archive journal articles and pirated mirror filenames", ()
     true
   );
   assert.equal(
+    isRejectedArchiveEntry("tome-tjn142-1782445530457", "Atomic Habits test", "Atomic Habits"),
+    true
+  );
+  assert.equal(
     isRejectedArchiveEntry("filosofiteras", "Filosofi Teras", "Filosofi Teras"),
     false
   );
 });
 
-test("builds safe Archive Lucene queries and normalizes language codes", () => {
+test("builds safe Archive Lucene queries, parses smart queries, and normalizes/infers languages", () => {
   assert.equal(
     buildArchiveSearchQuery("Bumi Manusia: Edisi Baru", "Pramoedya (Toer)", ""),
     "title:(Bumi Manusia Edisi Baru) AND creator:(Pramoedya Toer) AND mediatype:(texts)"
@@ -63,9 +74,24 @@ test("builds safe Archive Lucene queries and normalizes language codes", () => {
     buildArchiveSearchQuery("Atomic Habits", "James Clear", "978-0735211292"),
     'isbn:"9780735211292" AND mediatype:(texts)'
   );
+  assert.deepEqual(parseCatalogSearchInput("978-602-06-3317-6", "James Clear"), {
+    title: "",
+    author: "James Clear",
+    isbn: "9786020633176",
+    isIsbnQuery: true,
+  });
+  assert.deepEqual(parseCatalogSearchInput("Ihya Ulumuddin", "Al-Ghazali"), {
+    title: "Ihya Ulumuddin",
+    author: "Al-Ghazali",
+    isbn: "",
+    isIsbnQuery: false,
+  });
   assert.equal(normalizeLanguageCode("/languages/ind"), "id");
   assert.equal(normalizeLanguageCode("Indonesian"), "id");
   assert.equal(normalizeLanguageCode("eng"), "en");
+  assert.equal(formatLanguageLabel("tur"), "Turki");
+  assert.equal(inferLanguageFromIsbn("9786020633176"), "id");
+  assert.equal(resolveCandidateLanguage(undefined, "978-623-00-1234-5"), "id");
 });
 
 test("deduplicates by ISBN while enriching missing fields across sources", () => {
@@ -131,4 +157,59 @@ test("detects duplicate books by ISBN or title+author and clamps initial progres
   assert.equal(resolveInitialBookProgress("reading", "42", 320), 42);
   assert.equal(resolveInitialBookProgress("reading", "999", 320), 320);
   assert.equal(resolveInitialBookProgress("owned", "42", 320), 0);
+});
+
+test("candidate application clears stale attributes and form validation catches broken inputs", () => {
+  const cleared = applyCatalogCandidateToForm({
+    id: "ia-only-title",
+    title: "Kitab Al-Hikam",
+    totalPages: 0,
+    coverUrl: "",
+    source: "Digital Archive",
+    isEstimated: false,
+  });
+  assert.deepEqual(cleared, {
+    title: "Kitab Al-Hikam",
+    authorName: "",
+    isbn: "",
+    totalPages: "",
+    coverUrl: "",
+    sourceUrl: "",
+    suggestedMaterialType: undefined,
+  });
+
+  assert.equal(resolveMaterialCoverForSave("https://example.com/broken.jpg", "error"), undefined);
+  assert.equal(
+    resolveMaterialCoverForSave("data:image/webp;base64,AAAA", "loaded"),
+    "data:image/webp;base64,AAAA"
+  );
+
+  const invalid = validateMaterialForm({
+    title: "   ",
+    totalPages: "200",
+    status: "reading",
+    initialProgress: "250",
+    sourceUrl: "not-a-url",
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.title);
+  assert.ok(invalid.errors.sourceUrl);
+
+  const overflow = validateMaterialForm({
+    title: "Filsafat Ilmu",
+    totalPages: "200",
+    status: "reading",
+    initialProgress: "250",
+  });
+  assert.equal(overflow.valid, false);
+  assert.ok(overflow.errors.initialProgress);
+
+  const ok = validateMaterialForm({
+    title: "Filsafat Ilmu",
+    totalPages: "200",
+    status: "reading",
+    initialProgress: "45",
+    sourceUrl: "https://journal.example.org/paper",
+  });
+  assert.equal(ok.valid, true);
 });

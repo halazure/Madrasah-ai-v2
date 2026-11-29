@@ -1,34 +1,35 @@
 # ⚙️ 06. Panduan Operasional, Instalasi, dan Deployment
 
-Dokumen ini berisi informasi operasional teknis mengenai konfigurasi lingkungan, keamanan sistem, performa, serta langkah instalasi untuk pengembangan lokal maupun rilis produksi.
+Dokumen ini berisi informasi operasional teknis mengenai konfigurasi lingkungan, keamanan sistem, pengujian, serta langkah instalasi untuk pengembangan lokal maupun rilis produksi.
 
 ---
 
 ## 6.1 Protokol Keamanan dan Optimasi Performa
 
-### 1. Perlindungan Kredensial AI
-Seluruh interaksi kecerdasan buatan disalurkan melalui server backend Express (`server.ts` / `server/app.ts`). Kunci rahasia API (`GEMINI_API_KEY`) hanya disimpan di memori server dan **tidak pernah** diekspos ke kode peramban klien. Skenario ini melindungi kuota penggunaan pengguna dari risiko pencurian kunci oleh pihak luar.
+### 1. Perlindungan Kredensial Server
+Seluruh interaksi kecerdasan buatan dan kunci API opsional disalurkan melalui server Express (`server.ts` / `server/app.ts`). Kredensial seperti `GEMINI_API_KEY` dan `GOOGLE_BOOKS_API_KEY` hanya dibaca di memori server dan **tidak pernah** disuntikkan ke bundel peramban klien.
 
-### 2. Efisiensi Penggunaan Memori & Penyimpanan
-- **Dynamic Vite Importing**: Pada server backend, modul pembangunan Vite hanya diimpor secara dinamis jika lingkungan sistem berada dalam mode pengembangan (`process.env.NODE_ENV !== "production"`). Hal ini memangkas penggunaan memori RAM server hingga 50% ketika aplikasi dijalankan di server produksi.
-- **IndexedDB Multi-Store Registry**: State frontend disimpan secara terisolasi di 8 *object store* IndexedDB dalam `madrasah_db` (via `localforage`), melewati batas 5MB `localStorage`, dilengkapi ekspor/impor cadangan JSON terpadu serta dukungan *Persistent Storage* peramban.
+### 2. Efisiensi Memori & Penyimpanan Lokal
+- **Dynamic Vite Importing**: Pada server backend, modul Vite hanya diimpor secara dinamis ketika `process.env.NODE_ENV !== "production"`, menjaga jejak memori server produksi tetap ringan.
+- **IndexedDB Multi-Store Registry**: State frontend disimpan secara terisolasi di 8 *object store* IndexedDB dalam `madrasah_db` (via `localforage`), melewati batas 5MB `localStorage`, dilengkapi ekspor/impor cadangan JSON terpadu (`madrasah-local-v2`) serta dukungan *Persistent Storage* peramban.
 
 ---
 
 ## 6.2 Konfigurasi Variabel Lingkungan (.env)
 
-Aplikasi membutuhkan file `.env` di direktori akar untuk beroperasi dengan fungsionalitas penuh. Salin file `.env.example` ke `.env` dan lengkapi variabel berikut:
+Aplikasi membutuhkan file `.env` di direktori akar untuk fitur AI sisi server. Salin file `.env.example` ke `.env` dan sesuaikan variabel berikut:
 
 | Nama Variabel | Status | Nilai Default | Keterangan |
 | :--- | :--- | :--- | :--- |
-| `GEMINI_API_KEY` | **Penyedia Tunggal (Wajib untuk AI)** | *Kosong* | Kredensial resmi Google Gemini API untuk SDK `@google/genai`. |
-| `GEMINI_MODEL` | Opsional | *Hybrid Otomatis* | Override opsional nama model resmi (kosongkan agar server otomatis merutekan `gemini-3.1-flash-lite` dan `gemini-4-hydrogen`). |
+| `GEMINI_API_KEY` | **Wajib untuk fitur AI & Transkripsi** | *Kosong* | Kredensial Google Gemini API untuk `@google/genai` (fitur inti tanpa AI tetap bekerja penuh tanpa kunci ini). |
+| `GEMINI_MODEL` | Opsional | *Hybrid Otomatis* | Override opsional nama model Gemini (biarkan kosong agar server otomatis memilih `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`). |
+| `GOOGLE_BOOKS_API_KEY` | Opsional | *Kosong* | Kunci Google Books API sisi server untuk cadangan pencarian `/api/ai/book-info` ketika kuota browser klien terkena pembatasan (*rate limit*). |
 | `APP_URL` | Opsional | *Kosong* | Alamat URL publik aplikasi Anda. |
 | `NODE_ENV` | Otomatis | `development` | Mengontrol mode jalannya aplikasi (`development` atau `production`). |
 
 ---
 
-## 6.3 Panduan Instalasi & Pengembangan Lokal
+## 6.3 Panduan Instalasi, Pengujian & Pengembangan Lokal
 
 ### Prasyarat Sistem
 - **Node.js**: Versi 18 ke atas (Direkomendasikan versi LTS terbaru).
@@ -40,57 +41,61 @@ Aplikasi membutuhkan file `.env` di direktori akar untuk beroperasi dengan fungs
    Pastikan Anda berada di direktori akar proyek Madrasah.
 
 2. **Pasang Paket Dependensi**
-   Unduh seluruh pustaka yang dideklarasikan di `package.json`:
    ```bash
    npm install
    ```
 
 3. **Buat Berkas Konfigurasi Lingkungan**
-   Duplikat contoh konfigurasi yang telah disediakan:
    ```bash
    cp .env.example .env
    ```
-   Buka file `.env` menggunakan editor teks Anda dan masukkan `GEMINI_API_KEY` Google Gemini Anda.
+   Buka file `.env` dan isi `GEMINI_API_KEY` (serta opsional `GOOGLE_BOOKS_API_KEY` bila dibutuhkan).
 
 4. **Jalankan Server Pengembangan**
-   Mulai server terintegrasi lokal:
    ```bash
    npm run dev
    ```
-   Bilah konsol akan mengonfirmasi bahwa server berhasil dijalankan. Buka peramban Anda dan arahkan ke alamat: **`http://localhost:3000`**.
+   Buka peramban dan arahkan ke **`http://localhost:3000`**.
+
+5. **Jalankan Pengujian Unit & Validasi Tipe**
+   - Pengecekan TypeScript ketat:
+     ```bash
+     npm run lint
+     ```
+   - Pengujian unit logika murni (`node:test` via `tsx`):
+     ```bash
+     npx tsx --test src/utils/*.test.ts
+     ```
 
 ---
 
 ## 6.4 Alur Deployment Produksi (Full-Stack Container)
 
-Aplikasi Madrasah dirancang untuk dapat dikemas ke dalam Container (seperti Docker) dan dideploy ke layanan Cloud berbasis serverless seperti **Google Cloud Run**.
+Aplikasi Madrasah dapat dikemas ke dalam Container (Docker / Google Cloud Run) atau dijalankan langsung di server Node.js.
 
 ### 1. Proses Pembangunan (Build Phase)
-Ketika perintah build dijalankan:
 ```bash
 npm run build
 ```
-Sistem melakukan dua aksi penting secara berurutan:
-1. **Pembangunan Frontend**: Vite mengompilasi seluruh modul React, TypeScript, dan Tailwind CSS menjadi berkas statis siap saji (HTML, CSS, JS terkompresi) di dalam direktori `/dist`.
-2. **Pembundelan Backend**: `esbuild` memaketkan berkas `server.ts` beserta impor jalur relatifnya menjadi berkas CommonJS tunggal di alamat **`dist/server.cjs`** dengan menyematkan sourcemaps fungsional untuk pemantauan error di pelayan produksi.
+Perintah ini menjalankan dua tahap berurutan:
+1. **Pembangunan Frontend**: Vite mengompilasi React, TypeScript, aset PWA, dan Tailwind CSS v4 ke direktori `/dist`.
+2. **Pembundelan Backend**: `esbuild` membundel `server.ts` menjadi satu berkas CommonJS di **`dist/server.cjs`** lengkap dengan sourcemap.
 
 ### 2. Proses Menjalankan Produksi (Runtime Phase)
-Untuk menyalakan server di lingkungan produksi, jalankan perintah:
 ```bash
 npm run start
 ```
-Perintah ini mengeksekusi **`node dist/server.cjs`**. Server ini akan beroperasi mandiri pada port **3000** di host **0.0.0.0** untuk menerima lalu lintas masuk, melayani berkas statis frontend dari `/dist`, serta menyediakan rute API `/api/*` secara berkinerja tinggi.
+Menjalankan **`node dist/server.cjs`** pada port **3000** (`0.0.0.0`), melayani berkas statis `/dist` dan seluruh 12 rute API `/api/*`.
 
 ---
 
 ## 6.5 Panduan Deployment ke Vercel (Serverless Architecture)
 
-Proyek Madrasah kini mendukung penuh arsitektur deployment modern ke **Vercel** tanpa ketergantungan pada Google AI Studio maupun server fisik jangka panjang.
+Madrasah mendukung penuh deployment ke **Vercel** memakai gabungan Static Edge CDN + Node.js Serverless Function.
 
 ### 1. Struktur Arsitektur Vercel
-Proyek menggunakan arsitektur hibrida berkinerja tinggi:
-- **Frontend SPA**: Dibangun menggunakan `vite build` dan disajikan langsung melalui Vercel Global Edge CDN dari direktori `dist/`. Seluruh aset statis (PWA icon, font, chunk JS/CSS) di-cache secara instan.
-- **Backend API (Serverless Function)**: Diarahkan ke titik masuk tunggal **`api/index.ts`** yang membungkus aplikasi Express (`server/app.ts`). Vercel secara otomatis mengompilasi dan mengisolasi fungsi ini sebagai serverless invocation dengan batas waktu eksekusi hingga 60 detik (`maxDuration: 60`).
+- **Frontend SPA**: Dibangun lewat `vite build` dan disajikan dari direktori `dist/`.
+- **Backend API (Serverless Function)**: Berkas **`api/index.ts`** mengekspor instance Express dari `server/app.ts` dengan konfigurasi `maxDuration: 60` dan `memory: 1024`.
 - **Penyelarasan Rute (`vercel.json`)**:
   ```json
   {
@@ -109,40 +114,22 @@ Proyek menggunakan arsitektur hibrida berkinerja tinggi:
     ]
   }
   ```
-- **Proteksi Stream Serverless**: `server/app.ts` dilengkapi middleware pendeteksi `req.body` pre-parsed dari runtime Vercel, mencegah _hang / 504 Gateway Timeout_ yang sering terjadi saat Express berjalan di atas platform serverless.
+- **Proteksi Stream Serverless**: `server/app.ts` menyertakan middleware pendeteksi `req._body` agar kompatibel dengan runtime Vercel yang melakukan *pre-parse* body sebelum diteruskan ke Express.
 
 ### 2. Langkah-Langkah Deploy ke Vercel
-
-1. **Hubungkan Repositori Git**:
-   - Buka dashboard [Vercel](https://vercel.com).
-   - Klik **Add New...** > **Project**.
-   - Pilih repositori Git proyek Madrasah Anda (GitHub / GitLab / Bitbucket).
-
-2. **Pengaturan Framework & Build**:
-   - **Framework Preset**: Pilih `Vite` (Vercel akan mendeteksi `vite` secara otomatis melalui `vercel.json`).
-   - **Root Directory**: `./` (akar proyek).
-   - **Build Command**: Biarkan default `npm run build` (atau `vite build`).
-   - **Output Directory**: `dist`.
-
-3. **Konfigurasi Environment Variables di Vercel**:
-   Pada menu **Environment Variables**, tambahkan variabel kunci berikut (sesuai `.env.example`):
-   - `GEMINI_API_KEY`: Kunci API Google Gemini untuk fungsionalitas AI.
+1. Hubungkan repositori proyek di dashboard [Vercel](https://vercel.com) (**Add New > Project**).
+2. Pastikan **Framework Preset** adalah `Vite`, **Build Command** `npm run build`, dan **Output Directory** `dist`.
+3. Isi **Environment Variables** pada pengaturan proyek Vercel:
+   - `GEMINI_API_KEY`: Kunci Google Gemini API.
    - `GEMINI_MODEL`: Opsional (kosongkan untuk routing hybrid otomatis).
-   - `APP_URL`: URL domain Vercel Anda (misal: `https://madrasah-pwa.vercel.app`).
-
-4. **Eksekusi Deploy**:
-   - Klik tombol **Deploy**.
-   - Vercel akan mengunduh paket dependensi, mengompilasi aset Vite, memaketkan Serverless Function `api/index.ts`, dan merilis aplikasi Anda secara global.
-
-5. **Verifikasi Operasional**:
-   - Akses `https://<domain-anda>.vercel.app/api/health` di peramban atau terminal.
-   - Respons sukses:
-     ```json
-     {
-       "status": "ok",
-       "service": "madrasah-api",
-       "timestamp": 1788898323686,
-       "environment": "vercel"
-     }
-     ```
-   - Semua rute kecerdasan buatan (`/api/ai/*`) dan rute penulisan webhook (`/api/publishing/webhook`) siap melayani permintaan secara mulus.
+   - `GOOGLE_BOOKS_API_KEY`: Opsional (cadangan kuota pencarian Google Books di sisi server).
+   - `APP_URL`: URL domain Vercel Anda (misal `https://madrasah-pwa.vercel.app`).
+4. Klik **Deploy** dan verifikasi kesehatan endpoint dengan mengakses `https://<domain-anda>.vercel.app/api/health`:
+   ```json
+   {
+     "status": "ok",
+     "service": "madrasah-api",
+     "timestamp": 1788898323686,
+     "environment": "vercel"
+   }
+   ```

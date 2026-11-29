@@ -184,7 +184,7 @@ export function ContextualSidebar({ title, content, currentDraftId, onInsertWiki
             <h4 className="text-xs font-semibold text-gray-900 line-clamp-1 group-hover:text-gray-700 transition-colors mb-1">
               {note.title}
             </h4>
-            <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed font-serif">
+            <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed font-sans">
               {note.content}
             </p>
             <div className="flex items-center text-[10px] font-semibold text-gray-900 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">

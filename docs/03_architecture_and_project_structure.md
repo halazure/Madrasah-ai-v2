@@ -43,11 +43,11 @@ Aplikasi klien dibangun menggunakan **React 18+** dan dikompilasi menggunakan **
 
 ### 2. Sisi Server (Backend Gateway)
 Server backend menggunakan **Express.js** yang berjalan di Node.js. Server ini memiliki tanggung jawab krusial:
-- **Keamanan Kredensial AI**: Menjaga rahasia `GEMINI_API_KEY` dari jangkauan peramban. Aplikasi klien hanya memanggil rute `/api/ai/*`.
-- **Google Gemini Hybrid Engine**: Mengarahkan beban ringan ke `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`) dan tugas sintesis/kurikulum ke `gemini-4-hydrogen` (`ThinkingLevel.LOW`) untuk memaksimalkan kuota harian.
-- **Rate Limiting**: Melindungi server dari lonjakan trafik dan penyalahgunaan kuota menggunakan `express-rate-limit`.
-- **Bounded LRU Cache (TTL 2 Jam, Maks 500 Entri)**: Menyimpan respons AI berdasarkan hash SHA-256 payload yang telah dinormalisasi untuk memotong latensi dan konsumsi token.
-- **Robust JSON Sanitizer**: Membersihkan blok kode Markdown dan memulihkan objek JSON secara otomatis melalui fungsi `cleanAndParseJson`.
+- **Keamanan Kredensial AI**: Menjaga rahasia `GEMINI_API_KEY` (dan opsional `GOOGLE_BOOKS_API_KEY`) dari jangkauan peramban. Aplikasi klien hanya memanggil rute `/api/*`.
+- **Google Gemini Hybrid Engine**: Mengarahkan beban ringan ke `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), tugas sintesis/kurikulum ke `gemini-4-hydrogen` (`ThinkingLevel.LOW`), serta transkripsi audio cadangan ke `gemini-3.5-transcribe` untuk memaksimalkan kuota dan kestabilan harian.
+- **Rate Limiting**: Melindungi server dari lonjakan trafik dan penyalahgunaan kuota menggunakan `express-rate-limit` (`/api/*` dan `/api/ai/*`).
+- **Bounded LRU Cache (TTL 2 Jam, Maks 500 Entri)**: Menyimpan respons AI dan kaskade katalog multi-sumber berdasarkan hash SHA-256 payload yang telah dinormalisasi untuk memotong latensi dan konsumsi token.
+- **Robust JSON Sanitizer**: Membersihkan blok kode Markdown dan memulihkan objek JSON secara otomatis melalui fungsi `cleanAndParseJson` dan `repairTruncatedJson`.
 
 ---
 
@@ -56,75 +56,89 @@ Server backend menggunakan **Express.js** yang berjalan di Node.js. Server ini m
 Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skalabilitas jangka panjang dan kemudahan navigasi:
 
 ```
-/remix-madrasah
-├── .env.example              # Template konfigurasi variabel lingkungan (Google Gemini & APP_URL)
+/madrasah-pkos
+├── .env.example              # Template konfigurasi variabel lingkungan (GEMINI_API_KEY, GEMINI_MODEL, GOOGLE_BOOKS_API_KEY, APP_URL)
 ├── AGENTS.md                 # Aturan baku dan batasan AI Coding Agent
 ├── README.md                 # Gerbang utama dan panduan cepat proyek
+├── index.html                # Entry HTML SPA + metadata OpenGraph & PWA
+├── metadata.json             # Identitas aplikasi & izin (termasuk mikrofon)
 ├── vercel.json               # Konfigurasi deployment Vercel (rewrites, functions, caching)
 ├── server.ts                 # Standalone Node.js Express server (Cloud Run / Docker / Local)
 ├── api/                      # Vercel Serverless Functions
 │   └── index.ts              # Titik masuk Serverless Function untuk Vercel
 ├── server/                   # Inti aplikasi backend
-│   └── app.ts                # Logika Express terpusat (middleware, AI routing, audit, webhook)
-├── package.json              # Dependensi, skrip dev, build esbuild, dan start
-├── vite.config.ts            # Konfigurasi pembangun Vite
+│   └── app.ts                # Logika Express terpusat (12 endpoint API, AI routing, katalog multi-sumber, SSRF guard, webhook)
+├── package.json              # Dependensi, skrip dev, build esbuild, lint, dan start
+├── vite.config.ts            # Konfigurasi Vite + PWA manifest (`vite-plugin-pwa`)
 ├── tsconfig.json             # Konfigurasi TypeScript compiler ketat
-├── public/                   # Aset publik statis
-├── docs/                     # Dokumentasi resmi sistem (Single Source of Truth)
-│   ├── 01_identity_and_philosophy.md
-│   ├── 02_design_and_ux.md
-│   ├── 03_architecture_and_project_structure.md
-│   ├── 04_modules_and_features.md
-│   ├── 05_data_model_and_api.md
-│   ├── 06_operation_and_deployment.md
-│   ├── 07_roadmap_and_changelog.md
-│   ├── 08_faq_and_troubleshooting.md
-│   ├── 09_contribution_guidelines.md
-│   ├── 10_tadib_layer_prd.md
-│   └── 11_reading_reflection_connecting_prd.md
+├── public/                   # Aset publik statis & ikon PWA
+├── docs/                     # Dokumentasi resmi sistem (Single Source of Truth: 01 s.d. 11)
 └── src/                      # Sumber kode utama frontend
-    ├── App.tsx               # Komponen akar React
-    ├── main.tsx              # Entry point frontend
-    ├── index.css             # Konfigurasi Tailwind CSS v4 & tema font
-    ├── app/                  # Infrastruktur dasar aplikasi
+    ├── App.tsx               # Komponen akar React + inisialisasi migrasi
+    ├── main.tsx              # Entry point frontend + ErrorBoundary + global error listener
+    ├── index.css             # Konfigurasi Tailwind CSS v4, Typography plugin, & tema font
+    ├── app/
     │   └── Router.tsx        # Sistem perutean berbasis react-router-dom
-    ├── components/           # Komponen UI global dan tata letak
-    │   ├── layout/           # MainLayout, Sidebar, MobileNav, CommandPalette, OnboardingTour
-    │   └── ui/               # Komponen atomik (Button, Dialog, Badge, Card, dll.)
-    ├── store/                # Zustand stores untuk manajemen state modular
-    │   ├── authStore.ts      # Sesi dan nama ruang kerja lokal
-    │   ├── curriculumStore.ts# Kurikulum dan fase belajar
-    │   ├── graphStore.ts     # Konfigurasi simpul dan filter graf
-    │   ├── indexedDbStorage.ts # Mesin & registri IndexedDB terpadu (backup JSON v2 & diagnostik)
-    │   ├── knowledgeStore.ts # Konsep atomik dan hubungan semantik
-    │   ├── libraryStore.ts   # Pustaka buku, penulis, dan riwayat sesi baca
-    │   ├── notesStore.ts     # Zettelkasten notes dan inbox
-    │   ├── projectsStore.ts  # Proyek dan daftar tugas terstruktur
-    │   ├── reviewStore.ts    # Dek flashcard dan algoritma SM-2
-    │   ├── syncStateStore.ts # Pelacak status penyimpanan lokal & waktu simpan terakhir
-    │   ├── syncUtils.ts      # Utilitas metadata revisi lokal
-    │   ├── toastStore.ts     # Notifikasi toast global
-    │   ├── tourStore.ts      # Panduan interaktif onboarding
-    │   ├── uiStore.ts        # Status visual dan visibilitas sidebar
-    │   └── writingStore.ts   # Pipeline draf studio menulis
-    ├── types/                # Definisi tipe data TypeScript global (index.ts)
-    ├── utils/                # Fungsi utilitas pembantu umum (cn.ts, date.ts)
-    └── modules/              # Modul fungsional independen
-        ├── analytics/        # Laporan visual metrik kognitif & produktivitas
-        ├── auth/             # Layar selamat datang ruang kerja lokal & pemulihan cepat JSON
-        ├── concepts/         # Unit pengetahuan abstrak & evolusi konsep
-        ├── curriculum/       # Peta jalan belajar & AI Syllabus Planner
-        ├── dashboard/        # Beranda (Mission Control) & Jam Hijriah
-        ├── graph/            # Visualisasi interaktif D3.js Knowledge Graph
-        ├── library/          # Koleksi buku, metadata cover & ringkasan literatur
-        ├── notes/            # Catatan Zettelkasten & AI Copilot Assistant
-        │   ├── NotesPage.tsx
-        │   ├── NoteDetailPage.tsx
-        │   └── components/   # Sub-komponen NotesPage & NoteDetailPage (NotesSidebar, NotesGrid, AddNoteDialog, AddFolderDialog, AIAssistantDialog, NoteEditor, NoteMetadataSidebar, AICopilotPanel, RelatedEntitiesPanel)
-        ├── projects/         # Manajemen proyek dan eksekusi tugas
-        ├── review/           # Modul Spaced Repetition Flashcards & AI Grader
-        ├── settings/         # Pengaturan profil, tema, dan sinkronisasi
-        └── writing/          # Studio penulisan Kanban & List pipeline
+    ├── components/           # Komponen UI global, layout, dan modal fitur
+    │   ├── ErrorBoundary.tsx # Penangkap galat akar monokrom
+    │   ├── OfflineIndicator.tsx # Penanda status koneksi luring
+    │   ├── PWAInstallButton.tsx # Pemicu instalasi PWA lintas perangkat
+    │   ├── curriculum/       # Export/Import silabus (ShareCurriculumModal, ImportCurriculumModal)
+    │   ├── layout/           # MainLayout, Sidebar, MobileNav, CommandPalette, QuickAddDialog, HijriClock, OnboardingTour, ShortcutGuide, AboutDialog
+    │   ├── library/          # Formulir materi dua-mode & kategori (MaterialFormBody, CategoryPickerField)
+    │   ├── publishing/       # Ekspor literer & penerbitan webhook (ExportLiteraryModal, PublishWebhookModal)
+    │   ├── ui/               # Primitif monokrom (Button, Card, Dialog, ConfirmDialog, EmptyState, PageHeader, MetadataRow, MarkdownRenderer, ProvenanceBadge, ReliabilityBadge, GlobalSyncBadge, SyncStatusIndicator, Toaster, VoiceInputButton)
+    │   └── writing/          # Panel deteksi entitas waktu nyata (ContextualSidebar)
+    ├── hooks/                # Custom React Hooks
+    │   ├── useKnowledgeGraph.ts # Penggabungan edge eksplisit & terinferensi graf
+    │   ├── usePWAInstall.ts  # Siklus prompt instalasi PWA
+    │   └── useVoiceDictation.ts # Mesin dikte hibrida Web Speech API + MediaRecorder
+    ├── lib/                  # Klien layanan & pencarian lokal
+    │   ├── api.ts            # Klien fetch API + proyeksi payload hemat token + parser NDJSON
+    │   ├── bookCatalog.ts    # Pencarian katalog browser (Google Books cache 15m + cooldown 429) & fallback server
+    │   └── semanticSearch.ts # Pencarian makna lokal berbasis Transformers.js
+    ├── store/                # Zustand stores + persistensi IndexedDB
+    │   ├── authStore.ts      # Nama ruang kerja lokal & akses instan
+    │   ├── curriculumStore.ts# Jalur belajar, fase, dan kompetensi
+    │   ├── graphStore.ts     # Status visualisasi dan filter graf
+    │   ├── indexedDbStorage.ts # Registri 8 object store `madrasah_db`, backup JSON v2, & diagnostik kuota
+    │   ├── knowledgeStore.ts # Konsep atomik, fragmen sumber, dan relasi
+    │   ├── libraryStore.ts   # Pustaka buku/kitab/artikel/modul, penulis, kategori, & log baca
+    │   ├── notesStore.ts     # Catatan Zettelkasten, folder, tag, dan indeks semantik
+    │   ├── projectsStore.ts  # Proyek dan daftar tugas
+    │   ├── publishingStore.ts# Pengaturan endpoint webhook penerbitan
+    │   ├── reviewStore.ts    # Dek flashcard dan penjadwalan SM-2
+    │   ├── syncStateStore.ts # Status penyimpanan lokal & waktu simpan terakhir
+    │   ├── syncUtils.ts      # Pembantu metadata revisi lokal
+    │   ├── toastStore.ts     # Antrean notifikasi toast
+    │   ├── tourStore.ts      # Status onboarding pengguna baru
+    │   ├── uiStore.ts        # Kontrol dialog global & status panel samping
+    │   ├── useSyncMigration.ts # Hook backfill relasi AI & migrasi V2 idempoten
+    │   └── writingStore.ts   # Draf Studio Menulis & pipeline 5 tahap
+    ├── types/                # Definisi tipe TypeScript global (index.ts)
+    ├── utils/                # Utilitas murni & unit test (`node:test`)
+    │   ├── autoLinker.ts     # Pemindai entitas otomatis & pembentuk relasi
+    │   ├── bookMetadata.ts   # Penormal ISBN/bahasa, skor judul/penulis, & pemeringkat kandidat (+ bookMetadata.test.ts)
+    │   ├── catalogResilience.ts # Pemeta Crossref/OpenAlex/Wikidata/Google Books, ekstraktor DOI/HTML SSRF-safe (+ catalogResilience.test.ts)
+    │   ├── cn.ts             # Penggabung kelas Tailwind (`clsx` + `tailwind-merge`)
+    │   ├── dataMigration.ts  # Orkestrator migrasi kutipan ke fragmen sumber
+    │   ├── dataMigrationLogic.ts # Logika murni migrasi fragmen & kalibrasi reliabilitas (+ dataMigrationLogic.test.ts)
+    │   ├── imageCompression.ts # Kompresi sampul lokal via HTML5 Canvas
+    │   ├── libraryPersistence.ts # Validasi form materi & resolusi sampul aman
+    │   └── voiceDictation.ts # Sanitasi MIME audio, prompt transkripsi, & penyisipan sadar-kursor (+ voiceDictation.test.ts)
+    └── modules/              # Modul halaman fungsional
+        ├── analytics/        # AnalyticsPage (Metrik pembelajaran & kecepatan baca)
+        ├── auth/             # LoginPage (Layar sambutan lokal & pemulihan cepat JSON)
+        ├── concepts/         # ConceptsPage (Konsep atomik & generator flashcard)
+        ├── curriculum/       # CurriculumPage & PathDetailPage
+        ├── dashboard/        # DashboardPage (Mission Control & refleksi pasif)
+        ├── graph/            # KnowledgeGraphPage & NodeDetailPage
+        ├── library/          # LibraryPage & BookDetailPage
+        ├── notes/            # NotesPage, NoteDetailPage, & sub-komponen (`components/`)
+        ├── projects/         # ProjectsPage & ProjectDetailPage
+        ├── review/           # ReviewPage, DeckDetailPage, & ReviewSessionPage (SM-2 teks/lisan)
+        ├── settings/         # SettingsPage (Diagnostik IndexedDB, Backup v2, ZIP, Ta'dib Audit, Webhook)
+        └── writing/          # WritingPage & WritingDetailPage
 ```
 
 ---
@@ -133,14 +147,16 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
 
 | Modul Teknologi | Pustaka yang Digunakan | Justifikasi Pemilihan |
 | :--- | :--- | :--- |
-| **Kerangka Kerja** | React 18+ & Vite 6 | Kecepatan bundling super cepat di sisi pengembangan dan struktur modular yang matang. |
-| **Bahasa Pemrograman**| TypeScript 5 | Membantu deteksi kesalahan ketik pada struktur data rumit sebelum kode didorong ke produksi. |
-| **Gaya Visual** | Tailwind CSS v4 | Optimasi CSS modern, ukuran berkas akhir sangat ringan, dan memangkas kebutuhan file CSS terpisah. |
-| **Animasi** | Motion (`motion/react`) | Standar industri untuk transisi mikro yang halus, teruji, dan ramah performa peramban. |
-| **Manajemen Status** | Zustand | Sangat ringan, tanpa boilerplate berlebih, dan terintegrasi dengan registri multi-store **IndexedDB** (`localforage`). |
-| **Visualisasi Data** | D3.js & Recharts | D3.js untuk fleksibilitas mutlak merancang Graf Pengetahuan interaktif; Recharts untuk grafik performa yang bersih. |
-| **Server Samping** | Express.js & Tsx | Sangat cepat melayani rute API, mudah dihubungkan dengan middleware, serta kompatibel dengan ekosistem container. |
-| **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite` + `gemini-4-hydrogen` (`ThinkingLevel.LOW`) yang hemat token. |
+| **Kerangka Kerja** | React 19 & Vite 6 | Kecepatan bundling sangat cepat di sisi pengembangan dan struktur modular modern. |
+| **Bahasa Pemrograman**| TypeScript 5.8 | Deteksi kesalahan tipe secara ketat pada struktur data sebelum kompilasi produksi. |
+| **Gaya Visual** | Tailwind CSS v4 | Utilitas CSS modern dengan ukuran berkas akhir minimal tanpa berkas CSS terpisah. |
+| **Animasi** | Motion (`motion/react`) | Transisi mikro halus berbasis properti compositor (`transform`, `opacity`). |
+| **Manajemen Status** | Zustand 5 | Ringan tanpa boilerplate berlebih, terintegrasi penuh dengan registri 8 *object store* **IndexedDB** (`localforage`). |
+| **Visualisasi & Math**| D3.js, Recharts, KaTeX | D3.js untuk Graf Pengetahuan interaktif; Recharts untuk analitik; KaTeX untuk notasi ilmiah/matematika. |
+| **Pencarian Lokal** | Transformers.js (`@xenova/transformers`) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. |
+| **Server Samping** | Express.js & `tsx` | Melayani 12 rute API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
+| **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`. |
+| **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, dan utilitas dikte suara. |
 
 ---
 

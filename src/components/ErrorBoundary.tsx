@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <h2 className="text-xl font-bold font-display text-gray-900">
                 Terjadi Kesalahan
               </h2>
-              <p className="text-sm text-gray-500 font-serif leading-relaxed">
+              <p className="text-sm text-gray-500 font-sans leading-relaxed">
                 {this.props.fallbackMessage || "Terjadi kesalahan tak terduga. Data Anda aman tersimpan secara lokal."}
               </p>
             </div>
@@ -51,7 +51,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {this.state.error && (
               <div className="bg-gray-50 rounded-xl p-4 text-left border border-gray-200 overflow-x-auto">
                 <p className="text-sm font-mono text-gray-900 font-semibold mb-1">Error Details:</p>
-                <p className="text-xs font-mono text-red-600 mb-2">{this.state.error.toString()}</p>
+                <p className="text-xs font-mono font-semibold text-gray-900 mb-2">{this.state.error.toString()}</p>
                 {this.state.error.stack && (
                   <pre className="text-[10px] font-mono text-gray-500 whitespace-pre-wrap max-h-40 overflow-y-auto">
                     {this.state.error.stack}

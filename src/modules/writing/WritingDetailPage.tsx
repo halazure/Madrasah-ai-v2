@@ -2,6 +2,7 @@ import { fetchWithAuth, prepareSuggestTagsPayload } from '../../lib/api';
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
+import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
 import { ArrowLeft, Save, Trash2, ChevronDown, Sparkles, Check, Download, Copy, Printer, Share2, Globe, BookOpen, Loader2 } from "lucide-react";
 import * as LucideIcons from "lucide-react";
 import { saveAs } from "file-saver";
@@ -48,6 +49,7 @@ export function WritingDetailPage() {
   const [isLiteraryExportOpen, setIsLiteraryExportOpen] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<{ tags: string[], icon: string } | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
 
   const addTag = useNotesStore(state => state.addTag);
   const notes = useNotesStore(state => state.notes);
@@ -399,20 +401,28 @@ ${content}
               />
             </div>
             
-            <MetadataRow
-              className="border-y border-gray-100 py-3"
-              items={[
-                `${wordCount} kata`,
-                `Disunting ${new Date(draft.updatedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`,
-                new Date(draft.updatedAt).toLocaleDateString('id-ID'),
-              ]}
-            />
+            <div className="flex flex-wrap items-start justify-between gap-3 border-y border-gray-100 py-3">
+              <MetadataRow
+                items={[
+                  `${wordCount} kata`,
+                  `Disunting ${new Date(draft.updatedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`,
+                  new Date(draft.updatedAt).toLocaleDateString('id-ID'),
+                ]}
+              />
+              <VoiceInputButton
+                targetRef={contentRef}
+                value={content}
+                onValueChange={setContent}
+                label="Dikte Paragraf"
+              />
+            </div>
 
             <textarea
+              ref={contentRef}
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              className="w-full min-h-[540px] text-base sm:text-lg leading-relaxed text-gray-800 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-serif"
-              placeholder="Mulai menulis draf Anda..."
+              className="w-full min-h-[540px] text-base sm:text-lg leading-relaxed text-gray-800 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-sans"
+              placeholder="Mulai menulis atau mendikte draf Anda..."
             />
           </div>
         </div>

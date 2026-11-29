@@ -1,10 +1,17 @@
 import express from "express";
 import crypto from "crypto";
+import dns from "dns/promises";
 import net from "net";
 import dotenv from "dotenv";
 import rateLimit from "express-rate-limit";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
-import type { BookCandidate, EditionLanguagePreference } from "../src/types";
+import type {
+  BookCandidate,
+  EditionLanguagePreference,
+  GroundingSourceLink,
+  MaterialType,
+  UrlMetadataResponse,
+} from "../src/types";
 import {
   MIN_AUTHOR_SCORE,
   MIN_TITLE_SCORE,
@@ -17,7 +24,30 @@ import {
   normalizeIsbn,
   normalizeLanguageCode,
   pickPreferredIsbn,
+  resolveCandidateLanguage,
+  sanitizeCoverUrl,
 } from "../src/utils/bookMetadata";
+import {
+  extractNormalizedDoi,
+  extractWikidataAuthorIds,
+  isPrivateIpAddress,
+  isSafeExternalUrl,
+  mapCrossrefWorkToCandidate,
+  mapGoogleBooksItems,
+  mapOpenAlexWorkToCandidate,
+  mapWikidataEntityToCandidate,
+  parseSafeHtmlMetadata,
+  stripBookSubtitle,
+} from "../src/utils/catalogResilience";
+import {
+  VOICE_MAX_AUDIO_BYTES,
+  buildTranscriptionPrompt,
+  estimateBase64ByteSize,
+  isAllowedAudioMimeType,
+  normalizeAudioMimeType,
+  normalizeVoiceLanguage,
+  stripBase64DataUrlPrefix,
+} from "../src/utils/voiceDictation";
 
 dotenv.config();
 
@@ -1085,6 +1115,92 @@ Aturan:
     }
   });
 
+  apiRouter.post("/ai/transcribe-audio", async (req, res) => {
+    try {
+      const { audioBase64, mimeType, language } = req.body || {};
+      if (!audioBase64 || typeof audioBase64 !== "string") {
+        return res.status(400).json({ error: "Data audio wajib disertakan." });
+      }
+
+      const cleanMime = normalizeAudioMimeType(mimeType);
+      if (!isAllowedAudioMimeType(cleanMime)) {
+        return res.status(400).json({ error: `Format audio tidak didukung (${cleanMime}).` });
+      }
+
+      const cleanBase64 = stripBase64DataUrlPrefix(audioBase64);
+      const estimatedBytes = estimateBase64ByteSize(cleanBase64);
+      if (estimatedBytes < 100) {
+        return res.status(400).json({ error: "empty-audio" });
+      }
+      if (estimatedBytes > VOICE_MAX_AUDIO_BYTES) {
+        return res.status(413).json({ error: "too-large" });
+      }
+
+      const targetLanguage = normalizeVoiceLanguage(language);
+      const gemini = getGeminiClient();
+
+      const controller = new AbortController();
+      const timeoutTimer = setTimeout(() => controller.abort(), 35000);
+
+      try {
+        const response = await gemini.models.generateContent({
+          model: "gemini-3.5-transcribe",
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: cleanMime,
+                  data: cleanBase64,
+                },
+              },
+              {
+                text: buildTranscriptionPrompt(targetLanguage),
+              },
+            ],
+          },
+          config: {
+            abortSignal: controller.signal,
+          },
+        });
+        clearTimeout(timeoutTimer);
+
+        const transcript = String(response.text || "").trim();
+        if (!transcript) {
+          return res.status(422).json({ error: "empty-audio" });
+        }
+
+        console.log(`[Google Gemini] Served (transcribe-audio:${targetLanguage}) via gemini-3.5-transcribe`);
+        return res.json({ transcript, language: targetLanguage });
+      } catch (err: any) {
+        clearTimeout(timeoutTimer);
+        if (isAuthError(err)) {
+          return res.status(401).json({
+            error: "Kunci API Google Gemini tidak valid atau ditolak. Periksa GEMINI_API_KEY di Settings > Secrets.",
+          });
+        }
+        if (isTimeoutOrAbortError(err)) {
+          return res.status(504).json({
+            error: "Transkripsi audio melebihi batas waktu. Coba rekam segmen yang lebih singkat.",
+          });
+        }
+        if (isQuotaError(err)) {
+          return res.status(429).json({
+            error: "Kuota layanan transkripsi sedang mencapai batas (429). Silakan tunggu sesaat.",
+          });
+        }
+        if (isTransientError(err)) {
+          return res.status(503).json({
+            error: "Layanan transkripsi sedang sibuk (503). Silakan coba sesaat lagi.",
+          });
+        }
+        throw err;
+      }
+    } catch (error: any) {
+      console.error("AI Audio Transcription Error:", error);
+      return res.status(500).json({ error: error.message || "Gagal menyalin audio." });
+    }
+  });
+
 const OPEN_LIBRARY_HEADERS = {
   Accept: "application/json",
   "User-Agent": "MadrasahPKOS/1.0 (https://madrasah.remix)",
@@ -1197,7 +1313,7 @@ function buildOpenLibraryEditionCandidate(
   // Require at least one factual attribute for this specific edition
   if (totalPages === 0 && !coverUrl && !editionIsbn) return null;
 
-  const editionLang = extractEditionLanguage(entry);
+  const editionLang = resolveCandidateLanguage(extractEditionLanguage(entry), editionIsbn);
   const yearMatch = String(entry?.publish_date || "").match(/\d{4}/);
   const publisher =
     Array.isArray(entry?.publishers) && entry.publishers[0]
@@ -1385,6 +1501,17 @@ async function fetchCandidatesFromDigitalArchive(
     timedOut = timedOut || fallbackRes.timedOut;
   }
 
+  // If still 0 and title has a subtitle, retry with stripped main title
+  if (docs.length === 0 && !timedOut && title && !isbn) {
+    const baseTitle = stripBookSubtitle(title);
+    if (baseTitle) {
+      const strippedQuery = buildArchiveSearchQuery(baseTitle, author, "");
+      const strippedRes = await fetchDigitalArchiveQuery(strippedQuery);
+      docs = strippedRes.docs;
+      timedOut = timedOut || strippedRes.timedOut;
+    }
+  }
+
   const candidates: BookCandidate[] = [];
   for (const doc of docs) {
     const identifier = String(doc?.identifier || "").trim();
@@ -1415,7 +1542,7 @@ async function fetchCandidatesFromDigitalArchive(
     const totalPages = !isNaN(rawImageCount) && rawImageCount > 0 ? rawImageCount : 0;
 
     const rawLang = Array.isArray(doc.language) ? doc.language[0] : doc.language;
-    const editionLang = normalizeLanguageCode(rawLang);
+    const editionLang = resolveCandidateLanguage(rawLang, preferredIsbn);
     const yearMatch = String(doc.year || doc.date || "").match(/\d{4}/);
     const rawPublisher = Array.isArray(doc.publisher) ? doc.publisher[0] : doc.publisher;
     const publisher = rawPublisher ? String(rawPublisher).trim() : undefined;
@@ -1527,7 +1654,9 @@ async function fetchCandidatesFromOpenLibrary(
     timedOut = timedOut || primaryRes.timedOut;
 
     if (docs.length === 0 && !primaryRes.timedOut) {
-      const fallbackQuery = author ? `${title} ${author}` : title;
+      const stripped = stripBookSubtitle(title);
+      const relaxedTitle = stripped || title;
+      const fallbackQuery = author ? `${relaxedTitle} ${author}` : relaxedTitle;
       const fallbackRes = await fetchOpenLibrarySearch(new URLSearchParams({ q: fallbackQuery }));
       docs = fallbackRes.docs;
       timedOut = timedOut || fallbackRes.timedOut;
@@ -1595,17 +1724,23 @@ async function fetchCandidatesFromOpenLibrary(
         }
       }
 
-      if (!workHadSpecificEdition && work.doc?.cover_i) {
+      if (
+        !workHadSpecificEdition &&
+        (work.doc?.cover_i || work.authors.length > 0 || work.doc?.first_publish_year)
+      ) {
         candidates.push({
           id: `ol-work-${work.workKey}`,
           title: String(work.doc.title).trim(),
           author: work.authors[0] || undefined,
           totalPages: 0,
-          coverUrl: `https://covers.openlibrary.org/b/id/${work.doc.cover_i}-L.jpg?default=false`,
+          coverUrl: work.doc?.cover_i
+            ? `https://covers.openlibrary.org/b/id/${work.doc.cover_i}-L.jpg?default=false`
+            : "",
           publishedYear: work.doc.first_publish_year
             ? String(work.doc.first_publish_year)
             : undefined,
           source: "Open Library",
+          sourceUrl: `https://openlibrary.org${work.workKey}`,
           isEstimated: false,
           matchScore: work.score,
         });
@@ -1624,6 +1759,306 @@ async function fetchCandidatesFromOpenLibrary(
   }
 
   return { candidates, timedOut };
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 4500,
+  extraHeaders: Record<string, string> = {}
+): Promise<any | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        ...OPEN_LIBRARY_HEADERS,
+        ...extraHeaders,
+      },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function fetchCandidatesFromCrossref(
+  title: string,
+  author: string,
+  isbn: string,
+  languagePref: EditionLanguagePreference
+): Promise<BookCandidate[]> {
+  let url = "";
+  if (isbn) {
+    url = `https://api.crossref.org/works?filter=isbn:${encodeURIComponent(isbn)}&rows=6`;
+  } else if (title) {
+    const params = new URLSearchParams({
+      "query.bibliographic": stripBookSubtitle(title) || title,
+      rows: "6",
+    });
+    if (author) params.set("query.author", author);
+    url = `https://api.crossref.org/works?${params.toString()}`;
+  }
+  if (!url) return [];
+
+  const data = await fetchJsonWithTimeout(url, 4500);
+  const items: any[] = Array.isArray(data?.message?.items) ? data.message.items : [];
+  const results: BookCandidate[] = [];
+  for (const item of items) {
+    const mapped = mapCrossrefWorkToCandidate(item, title, author, languagePref, Boolean(isbn));
+    if (mapped) results.push(mapped);
+  }
+  return results;
+}
+
+async function fetchCandidatesFromOpenAlex(
+  title: string,
+  author: string,
+  languagePref: EditionLanguagePreference
+): Promise<BookCandidate[]> {
+  if (!title) return [];
+  const baseTitle = stripBookSubtitle(title) || title;
+  const search = author ? `${baseTitle} ${author}` : baseTitle;
+  const params = new URLSearchParams({
+    search,
+    "per-page": "6",
+    select: "id,doi,title,publication_year,language,type,authorships,biblio,primary_location",
+  });
+  const data = await fetchJsonWithTimeout(`https://api.openalex.org/works?${params.toString()}`, 4500);
+  const works: any[] = Array.isArray(data?.results) ? data.results : [];
+  const results: BookCandidate[] = [];
+  for (const w of works) {
+    const mapped = mapOpenAlexWorkToCandidate(w, title, author, languagePref);
+    if (mapped) results.push(mapped);
+  }
+  return results;
+}
+
+async function fetchCandidatesFromWikidata(
+  title: string,
+  author: string,
+  languagePref: EditionLanguagePreference
+): Promise<BookCandidate[]> {
+  if (!title) return [];
+  const searchTitle = stripBookSubtitle(title) || title;
+  const searchLang = languagePref === "original" ? "en" : "id";
+  const searchParams = new URLSearchParams({
+    action: "wbsearchentities",
+    search: searchTitle,
+    language: searchLang,
+    uselang: searchLang,
+    type: "item",
+    limit: "6",
+    format: "json",
+  });
+
+  const searchRes = await fetchJsonWithTimeout(
+    `https://www.wikidata.org/w/api.php?${searchParams.toString()}`,
+    3000
+  );
+  const searchItems: any[] = Array.isArray(searchRes?.search) ? searchRes.search : [];
+  const qids = searchItems.map((s) => String(s?.id || "")).filter((id) => /^Q\d+$/.test(id));
+  if (qids.length === 0) return [];
+
+  const entitiesParams = new URLSearchParams({
+    action: "wbgetentities",
+    ids: qids.join("|"),
+    props: "labels|claims",
+    languages: "id|en|ar|ms",
+    format: "json",
+  });
+  const entitiesRes = await fetchJsonWithTimeout(
+    `https://www.wikidata.org/w/api.php?${entitiesParams.toString()}`,
+    3000
+  );
+  const entitiesMap: Record<string, any> = entitiesRes?.entities || {};
+
+  const authorIdSet = new Set<string>();
+  for (const qid of qids) {
+    const entity = entitiesMap[qid];
+    if (!entity) continue;
+    for (const aId of extractWikidataAuthorIds(entity)) {
+      authorIdSet.add(aId);
+    }
+  }
+
+  const authorNamesMap: Record<string, string> = {};
+  if (authorIdSet.size > 0) {
+    const authorParams = new URLSearchParams({
+      action: "wbgetentities",
+      ids: Array.from(authorIdSet).slice(0, 10).join("|"),
+      props: "labels",
+      languages: "id|en|ar|ms",
+      format: "json",
+    });
+    const authorsRes = await fetchJsonWithTimeout(
+      `https://www.wikidata.org/w/api.php?${authorParams.toString()}`,
+      2500
+    );
+    const authorEntities = authorsRes?.entities || {};
+    for (const [id, ent] of Object.entries<any>(authorEntities)) {
+      const labels = ent?.labels || {};
+      const name = String(
+        labels.id?.value || labels.en?.value || labels.ar?.value || labels.ms?.value || ""
+      ).trim();
+      if (name) authorNamesMap[id] = name;
+    }
+  }
+
+  const candidates: BookCandidate[] = [];
+  for (const qid of qids) {
+    const entity = entitiesMap[qid];
+    if (!entity) continue;
+    const mapped = mapWikidataEntityToCandidate(
+      entity,
+      title,
+      author,
+      languagePref,
+      authorNamesMap
+    );
+    if (mapped) candidates.push(mapped);
+  }
+  return candidates;
+}
+
+async function fetchCandidatesFromServerGoogleBooks(
+  title: string,
+  author: string,
+  isbn: string,
+  languagePref: EditionLanguagePreference
+): Promise<BookCandidate[]> {
+  const apiKey = (process.env.GOOGLE_BOOKS_API_KEY || "").trim();
+  if (!apiKey) return [];
+  if (!title && !isbn) return [];
+
+  const params = new URLSearchParams({
+    maxResults: "10",
+    printType: "books",
+    key: apiKey,
+  });
+
+  if (isbn) {
+    params.set("q", `isbn:${isbn}`);
+  } else {
+    const baseTitle = stripBookSubtitle(title) || title;
+    const query = author ? `${baseTitle} ${author}` : baseTitle;
+    params.set("q", query);
+    if (languagePref === "id") params.set("langRestrict", "id");
+  }
+
+  const data = await fetchJsonWithTimeout(
+    `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
+    4500
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return mapGoogleBooksItems(items, title, author, isbn);
+}
+
+async function verifyHostnameNotPrivate(rawUrl: string): Promise<void> {
+  if (!isSafeExternalUrl(rawUrl)) {
+    throw new Error("Tautan tidak diizinkan atau mengarah ke jaringan internal.");
+  }
+  const parsed = new URL(rawUrl);
+  const records = await dns.lookup(parsed.hostname, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error("Nama domain pada tautan tidak dapat diselesaikan.");
+  }
+  for (const rec of records) {
+    if (isPrivateIpAddress(rec.address)) {
+      throw new Error("Akses ke alamat jaringan privat atau lokal diblokir.");
+    }
+  }
+}
+
+async function fetchSafeExternalHtml(
+  initialUrl: string,
+  timeoutMs = 5000,
+  maxBytes = 512 * 1024
+): Promise<{ finalUrl: string; contentType: string; html: string }> {
+  let currentUrl = initialUrl;
+  const maxRedirects = 3;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    await verifyHostnameNotPrivate(currentUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "User-Agent": "Mozilla/5.0 (compatible; MadrasahPKOS/1.0)",
+        },
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        clearTimeout(timer);
+        const location = response.headers.get("location");
+        if (!location || hop === maxRedirects) {
+          throw new Error("Terlalu banyak pengalihan URL.");
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+
+      if (!response.ok) {
+        clearTimeout(timer);
+        throw new Error(`Situs merespons status HTTP ${response.status}.`);
+      }
+
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
+      if (contentType && !contentType.includes("text/html") && !contentType.includes("xhtml")) {
+        clearTimeout(timer);
+        return { finalUrl: currentUrl, contentType, html: "" };
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        clearTimeout(timer);
+        return { finalUrl: currentUrl, contentType, html: "" };
+      }
+
+      const chunks: Uint8Array[] = [];
+      let totalRead = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalRead += value.byteLength;
+          chunks.push(value);
+          if (totalRead >= maxBytes) {
+            reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      }
+      clearTimeout(timer);
+
+      const combined = new Uint8Array(Math.min(totalRead, maxBytes));
+      let offset = 0;
+      for (const chunk of chunks) {
+        const remaining = combined.length - offset;
+        if (remaining <= 0) break;
+        const slice = chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk;
+        combined.set(slice, offset);
+        offset += slice.byteLength;
+      }
+
+      const html = new TextDecoder("utf-8", { fatal: false }).decode(combined);
+      return { finalUrl: currentUrl, contentType, html };
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
+    }
+  }
+
+  throw new Error("Gagal mengambil halaman web.");
 }
 
   apiRouter.post("/ai/book-info", async (req, res) => {
@@ -1658,7 +2093,7 @@ async function fetchCandidatesFromOpenLibrary(
         return sendError("Judul buku atau ISBN wajib diisi untuk pencarian metadata.");
       }
 
-      const cacheKey = getCacheKey("book-info-v4", {
+      const cacheKey = getCacheKey("book-info-v6", {
         title: cleanTitle.toLowerCase(),
         author: cleanAuthor.toLowerCase(),
         isbn: cleanIsbn,
@@ -1669,29 +2104,50 @@ async function fetchCandidatesFromOpenLibrary(
         const cached = aiCache.get(cacheKey);
         if (cached) {
           console.log(`[Cache Hit] /api/ai/book-info`);
-          sendLog("Memuat edisi Open Library & Digital Archive dari cache...");
+          sendLog("Memuat edisi katalog multi-sumber dari cache...");
           return sendResult(cached);
         }
       }
 
       sendLog(
         cleanIsbn
-          ? `Memeriksa ISBN ${cleanIsbn} di Open Library dan Digital Archive...`
-          : "Mencari edisi terverifikasi di Open Library & Digital Archive..."
+          ? `Memeriksa ISBN ${cleanIsbn} di Open Library, Digital Archive, dan Crossref...`
+          : "Mencari di Open Library, Digital Archive, Crossref, OpenAlex, dan Wikidata..."
       );
 
-      const [olRes, archiveRes] = await Promise.all([
-        fetchCandidatesFromOpenLibrary(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
-        fetchCandidatesFromDigitalArchive(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
-      ]);
+      const [olSettled, archiveSettled, crossrefSettled, openAlexSettled, wikidataSettled, gbServerSettled] =
+        await Promise.allSettled([
+          fetchCandidatesFromOpenLibrary(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
+          fetchCandidatesFromDigitalArchive(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
+          fetchCandidatesFromCrossref(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
+          fetchCandidatesFromOpenAlex(cleanTitle, cleanAuthor, languagePref),
+          !cleanIsbn
+            ? fetchCandidatesFromWikidata(cleanTitle, cleanAuthor, languagePref)
+            : Promise.resolve([] as BookCandidate[]),
+          fetchCandidatesFromServerGoogleBooks(cleanTitle, cleanAuthor, cleanIsbn, languagePref),
+        ]);
 
-      const mergedPreVerify = deduplicateAndRankCandidates(
-        [...olRes.candidates, ...archiveRes.candidates],
-        languagePref,
-        10
-      );
+      const olRes =
+        olSettled.status === "fulfilled"
+          ? olSettled.value
+          : { candidates: [] as BookCandidate[], timedOut: true };
+      const archiveRes =
+        archiveSettled.status === "fulfilled"
+          ? archiveSettled.value
+          : { candidates: [] as BookCandidate[], timedOut: true };
+
+      const allRawCandidates: BookCandidate[] = [
+        ...olRes.candidates,
+        ...archiveRes.candidates,
+        ...(crossrefSettled.status === "fulfilled" ? crossrefSettled.value : []),
+        ...(openAlexSettled.status === "fulfilled" ? openAlexSettled.value : []),
+        ...(wikidataSettled.status === "fulfilled" ? wikidataSettled.value : []),
+        ...(gbServerSettled.status === "fulfilled" ? gbServerSettled.value : []),
+      ];
+
+      const mergedPreVerify = deduplicateAndRankCandidates(allRawCandidates, languagePref, 12);
       const verifiedCovers = await verifyCandidateCovers(mergedPreVerify);
-      const finalCandidates = deduplicateAndRankCandidates(verifiedCovers, languagePref, 8);
+      const finalCandidates = deduplicateAndRankCandidates(verifiedCovers, languagePref, 10);
 
       const top = finalCandidates[0];
       const payload = {
@@ -1707,18 +2163,325 @@ async function fetchCandidatesFromOpenLibrary(
       if (finalCandidates.length > 0) {
         aiCache.set(cacheKey, payload);
         sendLog(
-          `Menemukan ${finalCandidates.length} edisi terverifikasi dari Open Library & Digital Archive.`
+          `Menemukan ${finalCandidates.length} materi terverifikasi dari katalog multi-sumber.`
         );
       } else if (olRes.timedOut && archiveRes.timedOut) {
-        sendLog("Open Library & Digital Archive merespons lambat; menampilkan hasil Google Books yang tersedia.");
+        sendLog("Katalog utama merespons lambat; memeriksa hasil tersisa.");
       } else {
-        sendLog("Tidak ditemukan edisi terverifikasi yang cocok di Open Library & Digital Archive.");
+        sendLog("Tidak ditemukan kecocokan pada katalog terbuka.");
       }
 
       return sendResult(payload);
     } catch (error: any) {
       console.error("Book Info Error:", error);
-      return sendError(error.message || "Gagal mengambil metadata buku dari Open Library & Digital Archive");
+      return sendError(error.message || "Gagal mengambil metadata buku dari katalog");
+    }
+  });
+
+  // Opt-In Web Search Grounding fallback via Google Gemini (@google/genai)
+  apiRouter.post("/ai/book-info-web", async (req, res) => {
+    try {
+      const { title, author, isbn, languagePref: rawPref } = req.body || {};
+      const cleanTitle = compactText(title, 180);
+      const cleanAuthor = compactText(author, 120);
+      const cleanIsbn = normalizeIsbn(isbn);
+      const languagePref: EditionLanguagePreference =
+        rawPref === "id" || rawPref === "original" ? rawPref : "all";
+
+      if (!cleanTitle && !cleanIsbn) {
+        return res.status(400).json({ error: "Judul materi atau ISBN wajib diisi untuk pencarian web." });
+      }
+
+      const cacheKey = getCacheKey("book-info-web-v1", {
+        title: cleanTitle.toLowerCase(),
+        author: cleanAuthor.toLowerCase(),
+        isbn: cleanIsbn,
+        languagePref,
+      });
+      const cached = aiCache.get(cacheKey);
+      if (cached) {
+        console.log("[Cache Hit] /api/ai/book-info-web");
+        return res.json(cached);
+      }
+
+      const gemini = getGeminiClient();
+      const candidateModels = resolveCandidateModels("lite");
+      const queryDescription = [
+        cleanTitle ? `Judul: "${cleanTitle}"` : "",
+        cleanAuthor ? `Penulis: "${cleanAuthor}"` : "",
+        cleanIsbn ? `ISBN: ${cleanIsbn}` : "",
+        languagePref === "id" ? "Prioritaskan edisi terjemahan/berbahasa Indonesia bila ada." : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const systemInstruction = `Anda adalah pustakawan riset faktual. Gunakan alat Google Search untuk mencari metadata bibliografi NYATA (buku, kitab klasik, makalah, atau modul) yang persis cocok dengan permintaan pengguna.
+ATURAN KETAT:
+1. HANYA laporkan informasi yang benar-benar ditemukan pada hasil pencarian web. JANGAN menebak atau mengarang jumlah halaman maupun ISBN jika tidak tercantum di sumber web. Jika tidak diketahui, isi totalPages dengan 0 dan isbn dengan "".
+2. Keluarkan HANYA JSON valid berbentuk objek {"candidates": [...]} tanpa teks pengantar apa pun, dengan maksimal 4 kandidat.
+3. Setiap objek kandidat memiliki field:
+   - title (string, wajib)
+   - author (string, opsional)
+   - isbn (string, opsional, hanya angka ISBN valid 10/13 digit)
+   - totalPages (number, 0 bila tidak tercantum di sumber)
+   - publisher (string, opsional)
+   - publishedYear (string 4 digit, opsional)
+   - language (kode ISO 2 huruf seperti "id", "en", "ar", opsional)
+   - materialType ("book" | "kitab" | "article" | "module")
+   - sourceUrl (string URL web sumber terpercaya jika tersedia, opsional)`;
+
+      let lastErr: any = null;
+      let responseText = "";
+      let groundingSources: GroundingSourceLink[] = [];
+      let usedModel = candidateModels[0];
+
+      for (const model of candidateModels) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 22000);
+        try {
+          const thinkingConfig = getThinkingConfigForModel(model);
+          const config: any = {
+            systemInstruction,
+            tools: [{ googleSearch: {} }],
+            abortSignal: controller.signal,
+          };
+          if (thinkingConfig) {
+            config.thinkingConfig = thinkingConfig;
+          }
+
+          const response = await gemini.models.generateContent({
+            model,
+            contents: `Cari metadata bibliografi faktual untuk:\n${queryDescription}`,
+            config,
+          });
+          clearTimeout(timer);
+
+          usedModel = model;
+          responseText = (response.text || "").trim();
+
+          const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          const seenUris = new Set<string>();
+          for (const chunk of rawChunks) {
+            const uri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
+            if (!uri || !isSafeExternalUrl(uri) || seenUris.has(uri)) continue;
+            seenUris.add(uri);
+            groundingSources.push({
+              title: typeof chunk?.web?.title === "string" ? chunk.web.title.trim() : undefined,
+              uri,
+            });
+            if (groundingSources.length >= 5) break;
+          }
+          break;
+        } catch (err: any) {
+          clearTimeout(timer);
+          lastErr = err;
+          if (isAuthError(err)) throw err;
+          if (!isQuotaError(err) && !isTransientError(err) && !isTimeoutOrAbortError(err)) {
+            throw err;
+          }
+        }
+      }
+
+      if (!responseText && lastErr) {
+        throw lastErr;
+      }
+
+      const parsed = cleanAndParseJson(responseText, { candidates: [] });
+      const rawList: any[] = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.candidates)
+          ? parsed.candidates
+          : [];
+
+      const validCandidates: BookCandidate[] = [];
+      for (let i = 0; i < rawList.length; i++) {
+        const item = rawList[i];
+        const candTitle = String(item?.title || "").trim();
+        if (!candTitle) continue;
+
+        const titleScore = cleanTitle ? computeTitleMatchScore(cleanTitle, candTitle) : 1;
+        const candAuthor = item?.author ? String(item.author).trim() : "";
+        const authorScore = cleanAuthor ? computeAuthorMatchScore(cleanAuthor, candAuthor ? [candAuthor] : []) : 0;
+
+        if (!cleanIsbn) {
+          if (cleanTitle && titleScore < MIN_TITLE_SCORE) continue;
+          if (cleanAuthor && authorScore < MIN_AUTHOR_SCORE) continue;
+        }
+
+        const candIsbn = pickPreferredIsbn([item?.isbn], cleanIsbn);
+        const totalPages =
+          typeof item?.totalPages === "number" && item.totalPages > 0 && item.totalPages <= 10000
+            ? Math.round(item.totalPages)
+            : 0;
+        const yearMatch = String(item?.publishedYear || "").match(/\b(1[0-9]{3}|20\d{2})\b/);
+        const rawSourceUrl = typeof item?.sourceUrl === "string" ? item.sourceUrl.trim() : "";
+        const safeSourceUrl =
+          rawSourceUrl && isSafeExternalUrl(rawSourceUrl)
+            ? rawSourceUrl
+            : groundingSources[0]?.uri;
+
+        const suggestedType: MaterialType =
+          item?.materialType === "kitab" ||
+          item?.materialType === "article" ||
+          item?.materialType === "module"
+            ? item.materialType
+            : "book";
+
+        validCandidates.push({
+          id: `web-${i}-${candIsbn || candTitle.slice(0, 24)}`,
+          title: candTitle,
+          author: candAuthor || undefined,
+          isbn: candIsbn || undefined,
+          totalPages,
+          coverUrl: "",
+          publisher: item?.publisher ? String(item.publisher).trim() : undefined,
+          publishedYear: yearMatch ? yearMatch[1] : undefined,
+          language: resolveCandidateLanguage(item?.language, candIsbn),
+          source: "Web Search (AI)",
+          sourceUrl: safeSourceUrl,
+          suggestedMaterialType: suggestedType,
+          groundingSources: groundingSources.length > 0 ? groundingSources : undefined,
+          isEstimated: false,
+          matchScore: (cleanIsbn ? 1.8 : titleScore + authorScore * 0.45) - 0.05,
+        });
+      }
+
+      const ranked = deduplicateAndRankCandidates(validCandidates, languagePref, 4);
+      if (ranked.length > 0) {
+        aiCache.set(cacheKey, { candidates: ranked, groundingSources });
+      }
+
+      console.log(`[Google Gemini] Served (book-info-web) via ${usedModel} (${ranked.length} hits)`);
+      return res.json({ candidates: ranked, groundingSources });
+    } catch (err: any) {
+      if (isAuthError(err)) {
+        return res.status(401).json({
+          error: "Kunci API Google Gemini tidak valid atau belum terpasang. Periksa Settings > Secrets.",
+        });
+      }
+      if (isQuotaError(err)) {
+        return res.status(429).json({
+          error: "Kuota Gemini API sedang penuh (429). Silakan coba beberapa saat lagi.",
+        });
+      }
+      if (isTimeoutOrAbortError(err)) {
+        return res.status(504).json({
+          error: "Pencarian web berbasis AI melebihi batas waktu. Silakan coba lagi atau isi manual.",
+        });
+      }
+      console.error("AI Web Book Info Error:", err);
+      return res.status(500).json({
+        error: err?.message || "Gagal menjalankan pencarian web berbasis AI.",
+      });
+    }
+  });
+
+  // Safe SSRF-protected URL / DOI metadata extractor for Artikel & Modul
+  apiRouter.post("/ai/url-metadata", async (req, res) => {
+    try {
+      const rawInput = String(req.body?.urlOrDoi || "").trim();
+      if (!rawInput) {
+        return res.status(400).json({ error: "Masukkan tautan URL atau kode DOI terlebih dahulu." });
+      }
+
+      const cacheKey = getCacheKey("url-metadata-v1", { input: rawInput.toLowerCase() });
+      const cached = aiCache.get(cacheKey);
+      if (cached) {
+        console.log("[Cache Hit] /api/ai/url-metadata");
+        return res.json(cached);
+      }
+
+      const doi = extractNormalizedDoi(rawInput);
+      if (doi) {
+        const crData = await fetchJsonWithTimeout(
+          `https://api.crossref.org/works/${encodeURIComponent(doi)}`,
+          5000
+        );
+        const crWork = crData?.message;
+        const candidate = crWork
+          ? mapCrossrefWorkToCandidate(crWork, "", "", "all", true)
+          : null;
+        if (!candidate) {
+          return res.status(404).json({
+            error: `DOI "${doi}" tidak ditemukan di registri Crossref.`,
+          });
+        }
+        const payload: UrlMetadataResponse = {
+          title: candidate.title,
+          authorName: candidate.author,
+          publishedYear: candidate.publishedYear,
+          sourceUrl: candidate.sourceUrl || `https://doi.org/${doi}`,
+          totalPages: candidate.totalPages > 0 ? candidate.totalPages : undefined,
+          suggestedMaterialType: candidate.suggestedMaterialType || "article",
+        };
+        aiCache.set(cacheKey, payload);
+        return res.json(payload);
+      }
+
+      if (!isSafeExternalUrl(rawInput)) {
+        return res.status(400).json({
+          error: "Format tautan/DOI tidak valid atau mengarah ke alamat jaringan yang diblokir.",
+        });
+      }
+
+      const { finalUrl, contentType, html } = await fetchSafeExternalHtml(rawInput, 5000, 512 * 1024);
+
+      if (!html) {
+        // Handle direct PDF / non-HTML documents cleanly from URL path
+        const parsed = new URL(finalUrl);
+        const fileName = decodeURIComponent(parsed.pathname.split("/").pop() || "")
+          .replace(/\.[a-z0-9]{2,5}$/i, "")
+          .replace(/[-_]+/g, " ")
+          .trim();
+        if (!fileName || fileName.length < 3) {
+          return res.status(422).json({
+            error: `Tautan bertipe ${contentType || "non-HTML"} tidak memiliki tag metadata judul yang dapat diekstrak.`,
+          });
+        }
+        const payload: UrlMetadataResponse = {
+          title: fileName,
+          sourceUrl: finalUrl,
+          suggestedMaterialType: /\.pdf$/i.test(parsed.pathname) ? "module" : "article",
+        };
+        aiCache.set(cacheKey, payload);
+        return res.json(payload);
+      }
+
+      const meta = parseSafeHtmlMetadata(html, finalUrl);
+      if (!meta.title) {
+        return res.status(422).json({
+          error: "Halaman web tidak memiliki tag judul (<title> atau og:title) yang terbaca.",
+        });
+      }
+
+      const lowerUrl = finalUrl.toLowerCase();
+      const suggestedMaterialType: MaterialType =
+        lowerUrl.includes("modul") ||
+        lowerUrl.includes("syllabus") ||
+        lowerUrl.includes("course") ||
+        lowerUrl.includes("handbook")
+          ? "module"
+          : "article";
+
+      const payload: UrlMetadataResponse = {
+        title: meta.title,
+        authorName: meta.authorName,
+        publishedYear: meta.publishedYear,
+        sourceUrl: finalUrl,
+        coverUrl: meta.coverUrl ? sanitizeCoverUrl(meta.coverUrl) || undefined : undefined,
+        suggestedMaterialType,
+      };
+      aiCache.set(cacheKey, payload);
+      return res.json(payload);
+    } catch (err: any) {
+      const msg = err?.message || "Gagal mengekstrak metadata dari tautan tersebut.";
+      const status =
+        /tidak diizinkan|diblokir|tidak valid/i.test(msg)
+          ? 400
+          : isTimeoutOrAbortError(err)
+            ? 504
+            : 500;
+      return res.status(status).json({ error: msg });
     }
   });
 

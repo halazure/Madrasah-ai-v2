@@ -1,4 +1,11 @@
-import type { Author, Book, BookCandidate, BookStatus, EditionLanguagePreference } from "../types";
+import type {
+  Author,
+  Book,
+  BookCandidate,
+  BookStatus,
+  EditionLanguagePreference,
+  MaterialType,
+} from "../types";
 
 export const MIN_TITLE_SCORE = 0.52;
 export const MIN_AUTHOR_SCORE = 0.6;
@@ -36,6 +43,8 @@ const ARCHIVE_ARTICLE_OR_SPAM_PATTERNS = [
   /\b(ijels|journal of|issn|proceedings of|conference on|dissertation|thesis|skripsi|tesis|makalah|artikel|volume \d+|issue \d+|vol\.\s*\d+)\b/i,
   /\b(z[\s-]?lib(?:\.org)?|zlib|annas?-archive|pdfdrive|oceanofpdf|dokumen\.pub|kupdf)\b/i,
   /^(diexsis|deiksis|analisis|kajian|resepsi|pengaruh|tinjauan|perbandingan)\s+(in|on|of|dalam|terhadap|novel|buku)\b/i,
+  /\b(test upload|sample upload|untitled)\b/i,
+  /\btest\b$/i,
 ];
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -69,6 +78,24 @@ const LANGUAGE_MAP: Record<string, string> = {
   zh: "zh",
   chi: "zh",
   zho: "zh",
+  tr: "tr",
+  tur: "tr",
+  turkish: "tr",
+  it: "it",
+  ita: "it",
+  ru: "ru",
+  rus: "ru",
+  ko: "ko",
+  kor: "ko",
+  pt: "pt",
+  por: "pt",
+  fa: "fa",
+  fas: "fa",
+  per: "fa",
+  ur: "ur",
+  urd: "ur",
+  hi: "hi",
+  hin: "hi",
 };
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -82,6 +109,14 @@ const LANGUAGE_LABELS: Record<string, string> = {
   nl: "Belanda",
   ja: "Jepang",
   zh: "Mandarin",
+  tr: "Turki",
+  it: "Italia",
+  ru: "Rusia",
+  ko: "Korea",
+  pt: "Portugis",
+  fa: "Persia",
+  ur: "Urdu",
+  hi: "Hindi",
 };
 
 export function normalizeIsbn(raw: unknown): string {
@@ -254,6 +289,19 @@ export function pickPreferredIsbn(isbns: unknown[], queryIsbn: string): string {
   return cleaned.find((x) => x.length === 13) || cleaned[0] || "";
 }
 
+export function inferLanguageFromIsbn(isbn: unknown): string | undefined {
+  const clean = normalizeIsbn(isbn);
+  if (!clean) return undefined;
+  // Indonesian ISBN registration groups: 978-602, 978-623, 978-979, and ISBN-10 starting 602 / 623 / 979
+  if (/^(978602|978623|978979)/.test(clean)) return "id";
+  if (clean.length === 10 && /^(602|623|979)/.test(clean)) return "id";
+  return undefined;
+}
+
+export function resolveCandidateLanguage(rawLang: unknown, isbn?: unknown): string | undefined {
+  return normalizeLanguageCode(rawLang) || inferLanguageFromIsbn(isbn);
+}
+
 export function sanitizeCoverUrl(rawUrl: unknown): string {
   if (typeof rawUrl !== "string") return "";
   let url = rawUrl.trim();
@@ -265,6 +313,55 @@ export function sanitizeCoverUrl(rawUrl: unknown): string {
   url = url.replace(/[&?]edge=curl/gi, (match) => (match.startsWith("?") ? "?" : ""));
   url = url.replace(/\?&/, "?").replace(/\?$/, "");
   return url;
+}
+
+export function sanitizeCoverInput(rawCover: unknown): string {
+  if (typeof rawCover !== "string") return "";
+  const trimmed = rawCover.trim();
+  if (!trimmed) return "";
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeCoverUrl(trimmed);
+}
+
+export interface ParsedCatalogQuery {
+  title: string;
+  author: string;
+  isbn: string;
+  isIsbnQuery: boolean;
+}
+
+export function parseCatalogSearchInput(
+  rawQuery: string,
+  rawAuthor = ""
+): ParsedCatalogQuery {
+  const trimmedQuery = String(rawQuery || "").trim();
+  const trimmedAuthor = String(rawAuthor || "").trim();
+
+  // Recognize pure ISBN-10 or ISBN-13 (with hyphens/spaces or optional "isbn:" prefix)
+  const strippedPrefix = trimmedQuery.replace(/^isbn[:\s-]*/i, "").trim();
+  const onlyIsbnChars = /^[0-9Xx\s-]+$/.test(strippedPrefix);
+  const candidateIsbn = onlyIsbnChars ? normalizeIsbn(strippedPrefix) : "";
+
+  if (
+    onlyIsbnChars &&
+    (candidateIsbn.length === 10 || candidateIsbn.length === 13)
+  ) {
+    return {
+      title: "",
+      author: trimmedAuthor,
+      isbn: candidateIsbn,
+      isIsbnQuery: true,
+    };
+  }
+
+  return {
+    title: trimmedQuery,
+    author: trimmedAuthor,
+    isbn: "",
+    isIsbnQuery: false,
+  };
 }
 
 export function computeLanguageBonus(
@@ -358,6 +455,11 @@ export function deduplicateAndRankCandidates(
         publisher: current.publisher || item.publisher,
         publishedYear: current.publishedYear || item.publishedYear,
         language: current.language || item.language,
+        sourceUrl: current.sourceUrl || item.sourceUrl,
+        suggestedMaterialType: current.suggestedMaterialType || item.suggestedMaterialType,
+        groundingSources: current.groundingSources?.length
+          ? current.groundingSources
+          : item.groundingSources,
       };
     }
 
@@ -416,4 +518,107 @@ export function resolveInitialBookProgress(
   }
 
   return 0;
+}
+
+export interface AppliedCandidateFormValues {
+  title: string;
+  authorName: string;
+  isbn: string;
+  totalPages: string;
+  coverUrl: string;
+  sourceUrl: string;
+  suggestedMaterialType?: MaterialType;
+}
+
+export function applyCatalogCandidateToForm(
+  candidate: BookCandidate
+): AppliedCandidateFormValues {
+  return {
+    title: candidate.title.trim(),
+    authorName: candidate.author?.trim() || "",
+    isbn: candidate.isbn?.trim() || "",
+    totalPages: candidate.totalPages > 0 ? String(candidate.totalPages) : "",
+    coverUrl: sanitizeCoverInput(candidate.coverUrl),
+    sourceUrl: candidate.sourceUrl?.trim() || "",
+    suggestedMaterialType: candidate.suggestedMaterialType,
+  };
+}
+
+export function getMaterialTypeLabel(materialType?: MaterialType): string {
+  switch (materialType) {
+    case "kitab":
+      return "Kitab";
+    case "article":
+      return "Artikel";
+    case "module":
+      return "Modul";
+    default:
+      return "Buku";
+  }
+}
+
+export function resolveMaterialCoverForSave(
+  rawCover: string,
+  coverStatus: "idle" | "loading" | "loaded" | "error"
+): string | undefined {
+  if (coverStatus === "error") return undefined;
+  const sanitized = sanitizeCoverInput(rawCover);
+  return sanitized || undefined;
+}
+
+export interface MaterialFormValidationErrors {
+  title?: string;
+  totalPages?: string;
+  initialProgress?: string;
+  sourceUrl?: string;
+}
+
+export function validateMaterialForm(input: {
+  title: string;
+  totalPages: string;
+  status: BookStatus;
+  initialProgress: string;
+  sourceUrl?: string;
+}): { valid: boolean; errors: MaterialFormValidationErrors } {
+  const errors: MaterialFormValidationErrors = {};
+
+  if (!input.title.trim()) {
+    errors.title = "Judul materi wajib diisi.";
+  }
+
+  let parsedTotal: number | undefined;
+  if (input.totalPages.trim()) {
+    const n = Number(input.totalPages.trim());
+    if (!Number.isInteger(n) || n <= 0) {
+      errors.totalPages = "Total halaman harus berupa bilangan bulat lebih dari 0.";
+    } else {
+      parsedTotal = n;
+    }
+  }
+
+  if (input.status === "reading" && input.initialProgress.trim()) {
+    const p = Number(input.initialProgress.trim());
+    if (!Number.isInteger(p) || p < 0) {
+      errors.initialProgress = "Halaman saat ini tidak boleh bernilai negatif.";
+    } else if (parsedTotal !== undefined && p > parsedTotal) {
+      errors.initialProgress = `Halaman saat ini (${p}) melebihi total halaman (${parsedTotal}).`;
+    }
+  }
+
+  const trimmedSource = (input.sourceUrl || "").trim();
+  if (trimmedSource) {
+    try {
+      const parsed = new URL(trimmedSource);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        errors.sourceUrl = "Tautan sumber harus diawali http:// atau https://.";
+      }
+    } catch {
+      errors.sourceUrl = "Format tautan sumber tidak valid (contoh: https://...).";
+    }
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
 }

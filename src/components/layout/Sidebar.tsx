@@ -37,7 +37,7 @@ export function Sidebar() {
     <aside className="hidden md:flex flex-col w-64 h-screen border-r border-gray-200 bg-[#fbfbfb] px-4 py-6 sticky top-0 font-sans">
       <div className="flex items-center justify-between px-2 mb-8 cursor-pointer group" onClick={() => setAboutOpen(true)}>
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-gray-900 rounded-lg flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+          <div className="w-8 h-8 bg-gray-900 rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
             <span className="text-white font-bold text-sm font-display">M</span>
           </div>
           <span className="font-semibold text-[17px] tracking-tight font-display text-gray-900">Madrasah</span>
@@ -118,7 +118,7 @@ export function Sidebar() {
         </div>
         <button
           onClick={() => useUIStore.getState().setShortcutGuideOpen(true)}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors text-left"
+          className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors text-left"
         >
           <Keyboard className="w-4 h-4 text-gray-400" />
           Bantuan Pintasan

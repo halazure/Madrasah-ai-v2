@@ -45,7 +45,7 @@ export function AboutDialog() {
 
           {/* Quote Section */}
           <div className="w-full bg-gray-50 rounded-2xl p-5 border border-gray-100">
-            <p className="text-sm font-medium text-gray-700 leading-relaxed italic font-serif">
+            <p className="text-sm font-medium text-gray-700 leading-relaxed italic font-sans">
               "Tuntutlah ilmu dari buaian hingga ke liang lahat."
             </p>
             <div className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-gray-400 font-mono uppercase tracking-widest">

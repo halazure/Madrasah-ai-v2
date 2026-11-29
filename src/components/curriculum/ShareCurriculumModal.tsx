@@ -219,7 +219,7 @@ export function ShareCurriculumModal({
                   </div>
                 </div>
               </div>
-              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md flex items-center gap-1 shrink-0">
+              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-lg flex items-center gap-1 shrink-0">
                 {copiedType === 'md' ? <Check className="w-3.5 h-3.5 text-gray-900" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedType === 'md' ? 'Tersalin' : 'Salin'}
               </span>
@@ -239,7 +239,7 @@ export function ShareCurriculumModal({
                   </div>
                 </div>
               </div>
-              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md flex items-center gap-1 shrink-0">
+              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-lg flex items-center gap-1 shrink-0">
                 <Download className="w-3.5 h-3.5" />
                 Unduh
               </span>
@@ -259,7 +259,7 @@ export function ShareCurriculumModal({
                   </div>
                 </div>
               </div>
-              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md flex items-center gap-1 shrink-0">
+              <span className="text-xs font-mono text-gray-700 bg-gray-100 px-2.5 py-1 rounded-lg flex items-center gap-1 shrink-0">
                 {copiedType === 'json' ? <Check className="w-3.5 h-3.5 text-gray-900" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedType === 'json' ? 'Tersalin' : 'Salin'}
               </span>

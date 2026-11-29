@@ -1,19 +1,33 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { fetchWithAuth, prepareContentExcerpt } from "../../lib/api";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
+import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
 import { ArrowLeft, BookOpen, Clock, PenTool, Brain, Trash2, Edit2, Save, Image as ImageIcon, Book, CheckCircle2, Bookmark, Flame, Plus, X, Sparkles, Loader2, Network, ArrowUpRight, FileText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/Dialog";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { MetadataRow } from "../../components/ui/MetadataRow";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { BookMetadataFields } from "../../components/library/BookMetadataFields";
+import {
+  MaterialFormBody,
+  createInitialMaterialFormValues,
+  type CoverLoadStatus,
+  type MaterialEntryMode,
+  type MaterialFormValues,
+} from "../../components/library/MaterialFormBody";
 import { useLibraryStore } from "../../store/libraryStore";
 import { useNotesStore } from "../../store/notesStore";
 import { useReviewStore } from "../../store/reviewStore";
 import { useKnowledgeStore } from "../../store/knowledgeStore";
 import { BookStatus } from "../../types";
+import {
+  getMaterialTypeLabel,
+  resolveMaterialCoverForSave,
+  validateMaterialForm,
+  type MaterialFormValidationErrors,
+} from "../../utils/bookMetadata";
 import { cn } from "../../utils/cn";
+import { resolveAuthorId, resolveCategoryId } from "../../utils/libraryPersistence";
 import { useToastStore } from "../../store/toastStore";
 import { autoLinkSingleEntity, createExplicitRelation } from "../../utils/autoLinker";
 
@@ -53,15 +67,12 @@ export function BookDetailPage() {
   const [logToDeleteId, setLogToDeleteId] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   
-  const [editTitle, setEditTitle] = useState("");
-  const [editAuthorName, setEditAuthorName] = useState("");
-  const [editIsbn, setEditIsbn] = useState("");
-  const [editCoverUrl, setEditCoverUrl] = useState("");
-  const [editTotalPages, setEditTotalPages] = useState("");
-  const [editIsEstimatedPages, setEditIsEstimatedPages] = useState(false);
-  const [editCategoryId, setEditCategoryId] = useState("");
-  const [isCreatingEditCategory, setIsCreatingEditCategory] = useState(false);
-  const [newEditCategoryName, setNewEditCategoryName] = useState("");
+  const [editEntryMode, setEditEntryMode] = useState<MaterialEntryMode>("manual");
+  const [editFormValues, setEditFormValues] = useState<MaterialFormValues>(() =>
+    createInitialMaterialFormValues()
+  );
+  const [editErrors, setEditErrors] = useState<MaterialFormValidationErrors>({});
+  const [editCoverStatus, setEditCoverStatus] = useState<CoverLoadStatus>("idle");
   
   const [isProgressOpen, setIsProgressOpen] = useState(false);
   const [updateProgress, setUpdateProgress] = useState("");
@@ -69,6 +80,7 @@ export function BookDetailPage() {
   const [quickNoteTitle, setQuickNoteTitle] = useState("");
   const [quickNoteContent, setQuickNoteContent] = useState("");
   const [isQuickAdding, setIsQuickAdding] = useState(false);
+  const quickNoteContentRef = useRef<HTMLTextAreaElement>(null);
 
   // AI Literature Summary states
   const [isSummarizeOpen, setIsSummarizeOpen] = useState(false);
@@ -172,55 +184,93 @@ export function BookDetailPage() {
     }
   };
 
+  const handleClearEditError = (field: keyof MaterialFormValidationErrors) => {
+    setEditErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const handleQuickCreateEditCategory = () => {
+    const trimmed = editFormValues.newCategoryName.trim();
+    if (!trimmed) return;
+    const existing = categories.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
+    const resolvedId = existing ? existing.id : addCategory(trimmed);
+    setEditFormValues((prev) => ({
+      ...prev,
+      selectedCategoryId: resolvedId,
+      isCreatingCategory: false,
+      newCategoryName: "",
+    }));
+  };
+
   const handleSaveEdit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (book && editTitle.trim()) {
-      let authorId = book.authorId;
-      if (editAuthorName.trim()) {
-        const existingAuthor = authors.find(a => a.name.toLowerCase() === editAuthorName.trim().toLowerCase());
-        if (existingAuthor) {
-          authorId = existingAuthor.id;
-        } else {
-          authorId = addAuthor(editAuthorName.trim());
-        }
-      } else {
-        authorId = null;
-      }
+    if (!book) return;
 
-      let resolvedCategoryId: string | null = editCategoryId || null;
-      if (isCreatingEditCategory && newEditCategoryName.trim()) {
-        const existingCat = categories.find(
-          (c) => c.name.toLowerCase() === newEditCategoryName.trim().toLowerCase()
+    const validation = validateMaterialForm({
+      title: editFormValues.title,
+      totalPages: editFormValues.totalPages,
+      status: "owned",
+      initialProgress: "",
+      sourceUrl: editFormValues.sourceUrl,
+    });
+
+    if (!validation.valid) {
+      setEditErrors(validation.errors);
+      if (editEntryMode !== "manual") {
+        setEditEntryMode("manual");
+      }
+      requestAnimationFrame(() => {
+        const firstInvalid = document.querySelector<HTMLElement>(
+          '[role="dialog"] [aria-invalid="true"]'
         );
-        resolvedCategoryId = existingCat ? existingCat.id : addCategory(newEditCategoryName.trim());
-      }
-
-      const parsedPages = editTotalPages ? parseInt(editTotalPages, 10) : NaN;
-
-      updateBook(book.id, { 
-        title: editTitle.trim(),
-        authorId,
-        categoryId: resolvedCategoryId,
-        isbn: editIsbn.trim() || undefined,
-        coverImage: editCoverUrl.trim() || undefined,
-        totalPages: !isNaN(parsedPages) && parsedPages > 0 ? parsedPages : undefined,
-        isEstimatedPages: !isNaN(parsedPages) && parsedPages > 0 && editIsEstimatedPages ? true : undefined,
+        firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+        firstInvalid?.focus({ preventScroll: true });
       });
-      setIsEditing(false);
+      return;
     }
+
+    const authorId = resolveAuthorId(editFormValues.authorName, authors, addAuthor);
+    const resolvedCategoryId = resolveCategoryId(
+      {
+        selectedCategoryId: editFormValues.selectedCategoryId,
+        isCreatingCategory: editFormValues.isCreatingCategory,
+        newCategoryName: editFormValues.newCategoryName,
+      },
+      categories,
+      addCategory
+    );
+
+    const parsedPages = editFormValues.totalPages.trim()
+      ? parseInt(editFormValues.totalPages.trim(), 10)
+      : NaN;
+    const isBookOrKitab =
+      editFormValues.materialType === "book" || editFormValues.materialType === "kitab";
+
+    updateBook(book.id, {
+      title: editFormValues.title.trim(),
+      authorId,
+      categoryId: resolvedCategoryId,
+      materialType: editFormValues.materialType,
+      isbn: isBookOrKitab ? editFormValues.isbn.trim() || undefined : undefined,
+      sourceUrl: !isBookOrKitab ? editFormValues.sourceUrl.trim() || undefined : undefined,
+      coverImage: resolveMaterialCoverForSave(editFormValues.coverUrl, editCoverStatus),
+      totalPages: !isNaN(parsedPages) && parsedPages > 0 ? parsedPages : undefined,
+      isEstimatedPages: undefined,
+    });
+    addToast({ type: "success", message: "Detail materi berhasil diperbarui." });
+    setIsEditing(false);
   };
 
   const startEditing = () => {
     if (book) {
-      setEditTitle(book.title);
-      setEditAuthorName(author ? author.name : "");
-      setEditIsbn(book.isbn || "");
-      setEditCoverUrl(book.coverImage || "");
-      setEditTotalPages(book.totalPages ? book.totalPages.toString() : "");
-      setEditIsEstimatedPages(Boolean(book.isEstimatedPages));
-      setEditCategoryId(book.categoryId || "");
-      setIsCreatingEditCategory(false);
-      setNewEditCategoryName("");
+      setEditEntryMode("manual");
+      setEditFormValues(createInitialMaterialFormValues(book, author ? author.name : ""));
+      setEditErrors({});
+      setEditCoverStatus("idle");
       setIsEditing(true);
     }
   };
@@ -415,6 +465,9 @@ export function BookDetailPage() {
              
              <MetadataRow
                items={[
+                 book.materialType && book.materialType !== "book"
+                   ? getMaterialTypeLabel(book.materialType)
+                   : false,
                  `${book.progress} hal dibaca`,
                  `${book.totalPages || '?'} total hal`,
                  category ? category.name : false,
@@ -422,6 +475,18 @@ export function BookDetailPage() {
                  book.isEstimatedPages ? 'perkiraan' : false,
                ]}
              />
+
+             {book.sourceUrl && /^https?:\/\/.+/i.test(book.sourceUrl) && (
+               <a
+                 href={book.sourceUrl}
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 className="text-xs font-medium text-gray-700 hover:text-gray-900 underline inline-flex items-center gap-1 break-all"
+               >
+                 <span>Buka Tautan Sumber</span>
+                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+               </a>
+             )}
              
              <div className="flex gap-2 pt-1">
                <Button className="w-full gap-2" onClick={() => {
@@ -589,22 +654,32 @@ export function BookDetailPage() {
              
              {isQuickAdding && (
                <div className="p-4 border border-gray-200 bg-gray-50/50 rounded-2xl space-y-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                 <div className="flex flex-wrap items-center justify-between gap-2">
+                   <span className="text-xs font-medium text-gray-600">Catatan Marginalia Cepat</span>
+                   <VoiceInputButton
+                     targetRef={quickNoteContentRef}
+                     value={quickNoteContent}
+                     onValueChange={setQuickNoteContent}
+                     label="Dikte Catatan"
+                   />
+                 </div>
                  <input 
                    type="text" 
                    value={quickNoteTitle}
                    onChange={(e) => setQuickNoteTitle(e.target.value)}
-                   placeholder="Judul Ide / Catatan Cepat..."
+                   placeholder="Judul Ide / Catatan Cepat (opsional jika mendikte isi)..."
                    className="w-full h-11 md:h-9 bg-white border border-gray-200 rounded-xl px-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900"
                    autoFocus
                  />
                  <textarea 
+                   ref={quickNoteContentRef}
                    value={quickNoteContent}
                    onChange={(e) => setQuickNoteContent(e.target.value)}
-                   placeholder="Isi catatan (opsional)..."
+                   placeholder="Isi catatan atau dikte gagasan selagi membaca..."
                    className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 resize-none min-h-[80px]"
                  />
                  <div className="flex justify-end">
-                   <Button size="sm" onClick={handleSaveQuickNote} disabled={!quickNoteTitle.trim()} className="bg-gray-900 hover:bg-gray-800 text-white">
+                   <Button size="sm" onClick={handleSaveQuickNote} disabled={!quickNoteTitle.trim() && !quickNoteContent.trim()} className="bg-gray-900 hover:bg-gray-800 text-white">
                      Simpan Catatan
                    </Button>
                  </div>
@@ -647,73 +722,40 @@ export function BookDetailPage() {
 
       <Dialog open={isEditing} onOpenChange={setIsEditing} maxWidthClass="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Edit Detail Buku</DialogTitle>
+          <DialogTitle>Edit Detail Materi</DialogTitle>
         </DialogHeader>
-        <form className="flex flex-col flex-1 min-h-0 overflow-hidden" onSubmit={handleSaveEdit}>
+        <form
+          noValidate
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+          onSubmit={handleSaveEdit}
+        >
           <DialogContent className="space-y-4">
-            <BookMetadataFields
-              title={editTitle}
-              onTitleChange={setEditTitle}
-              authorName={editAuthorName}
-              onAuthorNameChange={setEditAuthorName}
-              isbn={editIsbn}
-              onIsbnChange={setEditIsbn}
-              totalPages={editTotalPages}
-              onTotalPagesChange={setEditTotalPages}
-              coverUrl={editCoverUrl}
-              onCoverUrlChange={setEditCoverUrl}
-              isEstimatedPages={editIsEstimatedPages}
-              onIsEstimatedPagesChange={setEditIsEstimatedPages}
-              existingAuthorNames={authors.map((a) => a.name)}
-              resetTrigger={isEditing ? book.id : "closed"}
+            <MaterialFormBody
+              mode="edit"
+              entryMode={editEntryMode}
+              onEntryModeChange={setEditEntryMode}
+              values={editFormValues}
+              onChange={setEditFormValues}
+              errors={editErrors}
+              onClearError={handleClearEditError}
+              coverStatus={editCoverStatus}
+              onCoverStatusChange={setEditCoverStatus}
+              authors={authors}
+              categories={categories}
+              onQuickCreateCategory={handleQuickCreateEditCategory}
+              resetKey={isEditing ? book.id : "closed"}
             />
-
-            <div className="space-y-1.5 pt-3 border-t border-gray-100">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="edit-book-category" className="text-sm font-medium text-gray-700">
-                  Kategori <span className="text-xs font-normal text-gray-400">(Opsional)</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setIsCreatingEditCategory((prev) => !prev)}
-                  className="text-xs font-medium text-gray-600 hover:text-gray-900 min-h-[36px] px-1 cursor-pointer"
-                >
-                  {isCreatingEditCategory ? "Pilih dari daftar" : "+ Kategori baru"}
-                </button>
-              </div>
-
-              {isCreatingEditCategory ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={newEditCategoryName}
-                    onChange={(e) => setNewEditCategoryName(e.target.value)}
-                    placeholder="Nama kategori baru..."
-                    className="flex h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
-                  />
-                </div>
-              ) : (
-                <select
-                  id="edit-book-category"
-                  value={editCategoryId}
-                  onChange={(e) => setEditCategoryId(e.target.value)}
-                  className="flex h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-1 text-sm text-gray-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
-                >
-                  <option value="">Tanpa Kategori</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
           </DialogContent>
           <DialogFooter className="pt-4 border-t border-gray-100">
-            <Button type="button" variant="ghost" onClick={() => setIsEditing(false)} className="w-full sm:w-auto mb-2 sm:mb-0">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setIsEditing(false)}
+              className="w-full sm:w-auto min-h-[44px] mb-2 sm:mb-0"
+            >
               Batal
             </Button>
-            <Button type="submit" className="w-full sm:w-auto" disabled={!editTitle.trim()}>
+            <Button type="submit" className="w-full sm:w-auto min-h-[44px]">
               Simpan Perubahan
             </Button>
           </DialogFooter>

@@ -82,7 +82,7 @@ export function OnboardingTour() {
           </div>
 
           <div className="relative z-10 flex flex-col items-center">
-            <div className={cn("w-20 h-20 md:w-24 md:h-24 rounded-3xl flex items-center justify-center mb-6 md:mb-8 shadow-sm transition-all duration-500 scale-100", steps[currentStep].bgColor)}>
+            <div className={cn("w-20 h-20 md:w-24 md:h-24 rounded-2xl flex items-center justify-center mb-6 md:mb-8 shadow-sm transition-all duration-500 scale-100", steps[currentStep].bgColor)}>
               <StepIcon className={cn("w-10 h-10 md:w-12 md:h-12", steps[currentStep].color)} />
             </div>
             
@@ -110,7 +110,7 @@ export function OnboardingTour() {
         {/* Right Side: Content & Actions */}
         <div className="md:w-7/12 flex flex-col p-6 md:p-12 bg-white shrink-0 md:overflow-y-auto">
           <div className="flex-1">
-            <h2 className="text-2xl md:text-3xl font-bold text-gray-900 mb-3 md:mb-4 tracking-tight">
+            <h2 className="text-2xl md:text-3xl font-bold font-display text-gray-900 mb-3 md:mb-4 tracking-tight">
               {steps[currentStep].title}
             </h2>
             <p className="text-base md:text-lg text-gray-500 leading-relaxed mb-6 md:mb-8">

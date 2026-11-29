@@ -7,6 +7,7 @@ import { useWritingStore } from "../../store/writingStore"
 import { useToastStore } from "../../store/toastStore"
 import { Dialog, DialogContent } from "../ui/Dialog"
 import { Button } from "../ui/Button"
+import { VoiceInputButton } from "../ui/VoiceInputButton"
 import { cn } from "../../utils/cn"
 import { autoLinkSingleEntity, scanTextForEntities } from "../../utils/autoLinker"
 
@@ -14,6 +15,7 @@ type CaptureType = 'note' | 'task' | 'idea' | 'quote'
 
 export function QuickAddDialog() {
   const open = useUIStore(state => state.quickAddOpen)
+  const quickAddAutoVoice = useUIStore(state => state.quickAddAutoVoice)
   const setOpen = useUIStore(state => state.setQuickAddOpen)
   
   const addNote = useNotesStore(state => state.addNote)
@@ -258,7 +260,7 @@ export function QuickAddDialog() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-gray-900 font-display">Tangkapan Kilat</h3>
-                <p className="text-[11px] text-gray-500">Ketik apa pun, format otomatis menyesuaikan</p>
+                <p className="text-[11px] text-gray-500">Ketik atau dikte apa pun, format otomatis menyesuaikan</p>
               </div>
             </div>
 
@@ -288,7 +290,7 @@ export function QuickAddDialog() {
                   type="button"
                   onClick={() => setManualTypeOverride(t === detectedType && manualTypeOverride ? null : t)}
                   className={cn(
-                    "px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-medium rounded-lg transition-colors cursor-pointer min-h-[36px] sm:min-h-0",
+                    "px-2.5 py-2 sm:py-1 text-xs sm:text-[11px] font-medium rounded-xl transition-colors cursor-pointer min-h-[44px] sm:min-h-0",
                     detectedType === t
                       ? "bg-gray-900 text-white font-semibold"
                       : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"
@@ -304,6 +306,20 @@ export function QuickAddDialog() {
 
         {/* Unified Input Canvas */}
         <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
+            <span className="text-[11px] font-mono text-gray-400 min-w-0 flex-1 truncate">
+              Prefix: tugas: · kutipan: · ide:
+            </span>
+            <VoiceInputButton
+              targetRef={primaryInputRef}
+              value={content}
+              onValueChange={setContent}
+              autoStart={open && quickAddAutoVoice}
+              statusPlacement="popover"
+              label="Dikte Cepat"
+              className="shrink-0"
+            />
+          </div>
           <textarea
             ref={primaryInputRef}
             value={content}
@@ -376,7 +392,7 @@ export function QuickAddDialog() {
                 onChange={(e) => setQuoteSource(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Rujukan sumber (misal: Al-Ghazali, Ihya Ulumuddin hlm 45)..."
-                className="w-full text-xs font-medium text-gray-800 placeholder:text-gray-400 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-gray-400"
+                className="w-full h-11 md:h-9 text-xs font-medium text-gray-800 placeholder:text-gray-400 bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 outline-none focus:border-gray-400"
               />
             </div>
           )}

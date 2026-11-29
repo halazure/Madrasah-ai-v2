@@ -7,13 +7,13 @@
 | Atribut | Nilai Resmi | Keterangan |
 | :--- | :--- | :--- |
 | **Nama Aplikasi** | Madrasah | Personal Knowledge Operating System (PKOS) |
-| **Versi Rilis** | `v1.2.5-beta` | Versi stabil saat ini (September 2026) |
-| **Kreator / Pemilik**| **egiistw88** | Pengembang utama dan arsitek produk |
+| **Versi Rilis** | `v1.2.5` | Versi stabil saat ini (November 2026) |
+| **Kreator / Pemilik**| **Egi Setia (egiistw88)** | Pengembang utama dan arsitek produk |
 | **Motto Keilmuan** | *"Tuntutlah ilmu dari buaian hingga ke liang lahat."* | Hadits Riwayat / Atsar Salafus Shalih |
 | **Identitas Visual**| Ikon Otak (*Brain*) | Simbol Otak Kedua, kognisi mandiri, dan kristalisasi ilmu |
 | **Hak Cipta** | © 2026 Madrasah OS | Hak cipta terpelihara |
 | **Palet Visual** | Monokrom Minimalis (Maks. 3 Warna) | Putih Murni, Slate Grays, Hitam Arang |
-| **Gateway AI Utama**| **Google Gemini (`@google/genai`)** | Arsitektur hybrid hemat token (`gemini-3.1-flash-lite` & `gemini-4-hydrogen`) |
+| **Gateway AI Utama**| **Google Gemini (`@google/genai`)** | Arsitektur hybrid hemat token (`gemini-3.1-flash-lite`, `gemini-4-hydrogen`, & `gemini-3.5-transcribe`) |
 
 ---
 
@@ -49,7 +49,7 @@ Kami mengadopsi tradisi luhur ini ke dalam desain perangkat lunak modern melalui
 ## 1.4 Prinsip Nilai Inti (Core Values)
 - **Monokromatik Hening**: Desain visual murni monokrom (maksimal 3 variasi warna: putih, slate, hitam arang) untuk memastikan ketenangan berpikir total.
 - **Ramah Ponsel (Mobile-First Ergonomics)**: Antarmuka yang mulus dioperasikan dengan satu tangan melalui bilah navigasi bawah dan tombol berukuran minimal 44px.
-- **Kedaulatan Data**: Data Anda adalah milik Anda seutuhnya, tersimpan di penyimpanan lokal dengan opsi pencadangan cloud terenkripsi.
+- **Kedaulatan Data**: Data Anda adalah milik Anda seutuhnya, tersimpan penuh di **IndexedDB** lokal perangkat (`madrasah_db`) dengan opsi ekspor/impor **Backup JSON Terpadu** serta ekspor arsip Markdown `.zip` tanpa ketergantungan akun cloud.
 - **Kejujuran Epistemik**: Sistem tidak pernah menampilkan hasil kerja AI (relasi, tag, ringkasan) sebagai "terverifikasi" kecuali pengguna benar-benar meninjaunya. Lihat §1.6.
 - **Gesekan Minimal yang Disengaja**: Sebagian besar alur kerja harus ringkas dan serba otomatis — AI boleh bebas menghasilkan tag, ringkasan, saran koneksi, dan flashcard tanpa langkah tambahan. Pengecualian sengaja dijaga sekecil mungkin: satu aksi sadar (satu ketukan, bukan formulir) tepat di titik saat tebakan mesin hendak diperlakukan sebagai fakta yang dipercaya. Prinsip ini bukan alasan untuk menambah pengaturan atau langkah baru di tempat lain.
 

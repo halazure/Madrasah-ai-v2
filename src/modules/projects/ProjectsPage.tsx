@@ -229,7 +229,7 @@ export function ProjectsPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 type="text" 
-                className="flex h-11 w-full rounded-md border border-gray-200 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent" 
+                className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-transparent px-3 py-1 text-base md:text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent" 
                 placeholder="Contoh: Menguasai Kinerja React"
                 required
               />
@@ -240,7 +240,7 @@ export function ProjectsPage() {
               <textarea 
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="flex min-h-[100px] w-full rounded-md border border-gray-200 bg-transparent px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent resize-none" 
+                className="flex min-h-[100px] w-full rounded-xl border border-gray-200 bg-transparent px-3 py-2 text-base md:text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent resize-none" 
                 placeholder="Apa tujuan utama dari proyek ini? Apa hasil akhirnya?"
               />
             </div>
@@ -252,7 +252,7 @@ export function ProjectsPage() {
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   type="date" 
-                  className="flex h-11 w-full rounded-md border border-gray-200 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent" 
+                  className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-transparent px-3 py-1 text-base md:text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent" 
                 />
               </div>
               <div className="space-y-2">
@@ -260,7 +260,7 @@ export function ProjectsPage() {
                 <select 
                   value={status}
                   onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-                  className="flex h-11 w-full rounded-md border border-gray-200 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
+                  className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-transparent px-3 py-1 text-base md:text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
                 >
                   <option value="planned">Direncanakan</option>
                   <option value="active">Aktif</option>

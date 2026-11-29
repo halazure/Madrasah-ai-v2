@@ -1,6 +1,6 @@
 # 📦 04. Panduan Modul dan Fitur Sistem
 
-Modul fungsional **Madrasah — Personal Knowledge Operating System** dikelompokkan ke dalam empat pilar utama yang saling terhubung membentuk ekosistem manajemen pengetahuan yang kokoh.
+Modul fungsional **Madrasah — Personal Knowledge Operating System** dikelompokkan ke dalam empat pilar utama serta lapis pengaturan kedaulatan data yang saling terhubung.
 
 ---
 
@@ -10,115 +10,106 @@ Modul fungsional **Madrasah — Personal Knowledge Operating System** dikelompok
 Beranda adalah ruang kendali utama pengguna saat membuka aplikasi pertama kali.
 - **Fungsi**: Memberikan tinjauan umum instan tentang keadaan "Otak Kedua" pengguna.
 - **Fitur Utama**:
-  - **Jam Hijriah Dinamis**: Menampilkan kalender Islam dan waktu aktual secara real-time untuk menyelaraskan ritme belajar dengan penanggalan Hijriah.
-  - **Prioritas Teratas**: Rekomendasi bacaan buku aktif, tugas review flashcard hari ini, dan progres belajar dalam kurikulum.
-  - **Ruang Produksi**: Daftar draf tulisan yang sedang disunting dan proyek-proyek aktif yang membutuhkan tindakan segera.
-  - **AI Copilot Insight**: Panel asisten AI yang secara cerdas memperingatkan jumlah catatan yang belum diproses di Inbox dan menyarankan tindakan pembersihan.
-  - **Palet Perintah (Cmd+K)**: Jendela pencarian global instan untuk mengakses modul, mencari catatan, proyek, buku, atau draf dari mana saja.
-  - **Tangkapan Kilat Multi-Tab (Quick Add / Cmd+Shift+I)**: Modal penangkapan ide instan yang dioptimalkan penuh untuk mobile dengan bilah tab sentuh 4-kategori (*Catatan Inbox*, *Tugas Proyek*, *Ide Tulisan*, dan *Kutipan Literatur*), lengkap dengan deteksi entitas otomatis dan tombol sentuh 44px ramah jempol.
+  - **Jam Hijriah Dinamis (`HijriClock.tsx`)**: Menampilkan penanggalan Hijriah dan waktu lokal secara *real-time* (`tabular-nums`) untuk menyelaraskan ritme belajar harian, lengkap dengan tombol ringkas ramah jempol (`min-h-[44px]`) pada header seluler.
+  - **Prioritas Teratas**: Rekomendasi bacaan buku aktif, antrean review flashcard jatuh tempo hari ini, dan progres belajar dalam kurikulum.
+  - **Ruang Produksi**: Daftar draf tulisan yang sedang disunting dan proyek aktif yang membutuhkan tindak lanjut.
+  - **Catatan Belum Terhubung & Resurfacing Mingguan**: Kartu pasif yang menyoroti catatan/konsep berelasi rendah (0–1 tautan) serta catatan *processed* yang belum disentuh selama >14 hari agar ide lama tidak mengendap.
+  - **Palet Perintah (`Cmd/Ctrl + K`)**: Pencarian instan lintas modul, catatan, konsep, proyek, buku, maupun draf, dilengkapi input dikte suara langsung.
+  - **Tangkapan Kilat Multi-Tab (`QuickAddDialog.tsx`, `Cmd/Ctrl + Shift + I`)**: Modal penangkapan ide instan berbasis bilah tab 4-kategori (*Catatan Inbox*, *Tugas Proyek*, *Ide Tulisan*, *Kutipan Literatur*) dengan heuristik deteksi tipe otomatis, pengindeksan semantik langsung, dikte suara terintegrasi, serta target sentuh minimal `44px`.
 
-### 📈 Analitik Produktivitas
-Menyediakan visualisasi data kuantitatif mengenai aktivitas kognitif pengguna.
-- **Fungsi**: Membantu pengguna memantau konsistensi belajar mereka melalui grafik interaktif Recharts.
-- **Fitur Utama**:
-  - **Grafik Komitmen Harian**: Menampilkan kurva aktivitas pembuatan catatan dan review dari waktu ke waktu.
-  - **Metrik Distribusi Catatan**: Diagram lingkaran yang memecah jenis-jenis catatan (knowledge, project, writing, personal) di dalam sistem.
-  - **Indikator Kecepatan Tinjauan**: Menunjukkan performa retensi memori pengguna berdasarkan persentase jawaban benar pada sesi review flashcard.
+### 🎙️ Dikte Suara Hibrida (`VoiceInputButton.tsx` & `useVoiceDictation.ts`)
+Sistem masukan suara monokrom lintas-perangkat yang terintegrasi di **9 titik input utama**:
+1. **Tangkapan Kilat** (`QuickAddDialog.tsx` — dipicu juga dari baris aksi cepat `MobileNav`).
+2. **Catatan Baru** (`AddNoteDialog.tsx`).
+3. **Editor Catatan & Kutipan** (`NoteDetailPage.tsx` — mendukung dikte untuk kutipan mentah maupun isi catatan).
+4. **Catatan Cepat Pustaka** (`BookDetailPage.tsx`).
+5. **Pencarian Katalog Pustaka** (`MaterialFormBody.tsx` — mencari judul/penulis dengan suara).
+6. **Sesi Ulasan Memori SM-2** (`ReviewSessionPage.tsx` — menjawab kartu secara lisan sebelum dinilai AI).
+7. **Studio Menulis** (`WritingDetailPage.tsx` — menyisipkan dikte tepat pada posisi kursor aktif).
+8. **Asisten AI Zettelkasten** (`AIAssistantDialog.tsx`).
+9. **Palet Perintah Global** (`CommandPalette.tsx`).
+- **Mekanisme Hibrida**: Memanfaatkan Web Speech API (`SpeechRecognition`) untuk pratinjau transkrip instan tanpa latensi pada peramban yang mendukung, lalu otomatis beralih (*fallback*) ke perekaman `MediaRecorder` yang dikirim ke `/api/ai/transcribe-audio` (`gemini-3.5-transcribe`) untuk Safari iOS, Firefox, maupun WebView seluler.
+- **Kontrol Ergonomis**: Mendukung pengalihan bahasa cepat (`ID` / `EN` / `AR`), penghitung durasi `font-mono tabular-nums`, pembatalan aman (*cleanup* trek mikrofon saat dialog ditutup), dan penyisipan teks sadar-kursor.
+
+### 📈 Analitik Produktivitas (`AnalyticsPage.tsx`)
+Menyediakan visualisasi data kuantitatif mengenai aktivitas kognitif pengguna melalui grafik monokrom Recharts.
+- **Grafik Komitmen Harian**: Kurva aktivitas pembuatan catatan, sesi membaca, dan review harian.
+- **Metrik Distribusi Pengetahuan**: Distribusi jenis catatan (*fleeting*, *literature*, *permanent*, dll.) dan status bacaan pustaka.
+- **Indikator Performa Memori**: Persentase akurasi dan konsistensi sesi latihan *spaced repetition*.
 
 ---
 
 ## 4.2 Pilar 2: Sumber Belajar (Learning Resources)
 
-### 🗺️ Kurikulum & AI Syllabus Planner
-Modul ini berfungsi untuk merancang dan memantau jalur pembelajaran mandiri.
-- **Fungsi**: Membantu pengguna memecah topik besar yang menakutkan menjadi langkah-langkah belajar terukur.
-- **Fitur Utama**:
-  - **Jalur Pembelajaran Mandiri**: Pengguna dapat menyusun peta jalan belajar secara hierarkis (Jalur -> Fase -> Kompetensi).
-  - **AI Syllabus Planner**: Masukkan satu topik studi (contoh: "Dasar Ushul Fiqih" atau "Deep Learning"), AI akan otomatis memecah topik tersebut menjadi 3-5 Fase Belajar berurutan, lengkap dengan daftar Kompetensi rinci di setiap fase.
-  - **Integrasi Pustaka & Catatan**: Di setiap kompetensi, pengguna dapat menyematkan buku-buku referensi yang relevan dari Pustaka serta menghubungkan catatan proyek atau hasil belajar sebagai bukti fisik penguasaan kompetensi (*output*).
+### 🗺️ Kurikulum & AI Syllabus Planner (`CurriculumPage.tsx` & `PathDetailPage.tsx`)
+Modul perancangan dan pelacakan peta jalan belajar mandiri secara hierarkis (**Jalur -> Fase -> Kompetensi**).
+- **AI Syllabus Planner**: Masukkan topik studi (contoh: *"Dasar Ushul Fiqih"* atau *"Sistem Terdistribusi"*), AI otomatis menyusun 3 fase belajar berurutan beserta daftar kompetensi rinci, disertai penafian epistemik standar Ta'dib.
+- **Integrasi Pustaka, Catatan & Penilaian**: Setiap kompetensi dapat ditautkan ke buku rujukan dari Pustaka, dilacak status penyelesainya (*not-started*, *in-progress*, *done*) beserta status penilaian (`assessmentStatus`), serta memiliki aksi 1-klik **"Catat"** untuk membuat catatan belajar tertaut otomatis.
+- **Kurikulum Kolaboratif (`ShareCurriculumModal.tsx` & `ImportCurriculumModal.tsx`)**: Mengekspor jalur kurikulum menjadi ringkasan Markdown atau berkas JSON portabel lengkap dengan daftar bacaan rekomendasi, serta mengimpor silabus komunitas ke ruang kerja lokal (dengan opsi memasukkan buku rekomendasi ke status *wishlist*).
 
-### 📚 Pustaka (Library Management)
-Modul penyimpanan literatur digital dan cetak.
-- **Fungsi**: Mengelola daftar buku, kitab, artikel jurnal, atau dokumen bacaan pengguna.
-- **Fitur Utama**:
-  - **Metadata Terstruktur & OpenLibrary Resolver**: Melacak nama penulis, kategori, jumlah halaman, dan persentase progres membaca. Terintegrasi dengan OpenLibrary API untuk melengkapi ISBN, data tahun terbit, dan resolusi gambar sampul (*book covers*) otomatis.
-  - **Status Pembacaan**: Buku dikategorikan ke dalam status: *Wishlist*, *Owned*, *Reading*, *Finished*, *Summarized*, *Connected*, *Applied*, hingga *Published*.
-  - **Pembuat Catatan Instan**: Di dalam halaman detail buku, pengguna dapat menulis "Catatan Cepat" (*Quick Note*). Catatan ini secara otomatis didaftarkan ke modul **Zettelkasten** dengan referensi `sourceId` yang mengarah kembali ke buku tersebut.
-  - **Ringkasan Literatur AI**: Memindai kutipan panjang buku untuk mengekstrak masalah utama, metodologi, dan kesimpulan ke dalam format catatan terstruktur.
-  - **Ergonomi Mobile**: Filter status bacaan disajikan dalam bentuk bilah tab gulir horisontal (`no-scrollbar`) yang responsif terhadap gestur usap.
+### 📚 Pustaka (`LibraryPage.tsx` & `BookDetailPage.tsx`)
+Modul manajemen literatur untuk **Buku**, **Kitab**, **Artikel**, dan **Modul**.
+- **Formulir Materi Dua-Mode & Ketahanan Katalog (`MaterialFormBody.tsx`)**:
+  - **Tab Cari Katalog**: Pencarian paralel ke **Google Books** dari peramban (dengan cache `sessionStorage` 15 menit dan cooldown HTTP `429` 60 detik) serta kaskade 6 sumber bebas-token di server (`/api/ai/book-info`: **Open Library** + fallback *Work*/pemangkasan subjudul, **Digital Archive**, **Crossref**, **OpenAlex**, **Wikidata**, dan Google Books server opsional via `GOOGLE_BOOKS_API_KEY`). Jika hasil tidak ditemukan atau kuota tercapai, pengguna dapat langsung menekan **Gunakan ke Isi Manual** dari panel diagnostik atau memilih opsi *opt-in* **Cari via Web (AI)** (`/api/ai/book-info-web`) berbasis Gemini Search Grounding lengkap dengan sumber rujukan dan penafian Ta'dib.
+  - **Tab Isi Manual**: Dukungan jenis materi (*Buku*, *Kitab*, *Artikel*, *Modul*), tombol **Ambil Info** pada kolom *Tautan / DOI* (`/api/ai/url-metadata`), pelengkap metadata dari ISBN, unggah sampul lokal terkompresi via kanvas HTML5 (`imageCompression.ts`), pemilihan/pembuatan kategori instan (`CategoryPickerField.tsx`), serta deteksi duplikasi materi sebelum disimpan.
+- **Siklus Pembacaan & Catatan Cepat**: Melacak status baca (*Wishlist*, *Owned*, *Reading*, *Finished*, *Summarized*, *Connected*, *Applied*, *Published*), riwayat log halaman baca (`ReadingLog`), penulisan **Catatan Cepat** tertaut `sourceId`, serta **Ringkasan Literatur AI** (masalah utama, metodologi, kesimpulan).
 
 ---
 
 ## 4.3 Pilar 3: Zettelkasten & Jaring Kognitif (The Cognitive Core)
 
-### 🧠 Otak Kedua (Notes & Inbox)
-Pusat dari seluruh sistem penataan ide, dibangun dengan metode pencatatan Zettelkasten yang ringkas dan otomatis.
-- **Fungsi**: Mengumpulkan ide sekilas, intisari literatur, dan sintesis pemikiran mandiri tanpa gesekan formulir.
-- **Taksonomi Inti (Zettelkasten)**:
-  - **Fleeting (Sekilas)**: Ide kilat, pemikiran mentah, atau rekaman spontan. Otomatis masuk ke *Inbox (Mentah)* untuk diproses lebih lanjut.
-  - **Literature (Literatur)**: Intisari bacaan, kutipan berbobot, atau parafrasa sumber yang terikat ke konteks buku atau artikel referensi.
-  - **Permanent (Permanen)**: Pemikiran matang mandiri (satu ide pokok utuh), terhubung ke jaring graf konsep dan draf tulisan.
-- **Fitur Otomasi & Capture Lintas Tab**:
-  - **Single-Surface Rapid Capture**: Input catatan baru menggunakan kanvas tunggal Markdown dengan auto-ekstraksi judul cerdas (berdasarkan baris pertama `#` atau kalimat pembuka) dan auto-deteksi tipe catatan (misal teks berawalan kutipan langsung diklasifikasikan sebagai *Literature Note*).
-  - **Omni-Capture Global (QuickAddDialog)**: Pemicu kilat global dengan heuristik pintar otomatis membedakan Catatan, Tugas, Kutipan, atau Ide tanpa perlu memilih dropdown secara manual.
-  - **Otomasi Pustaka (Library Context)**: Penambahan intisari atau catatan dari halaman rincian buku (`BookDetailPage.tsx`) langsung terikat otomatis ke buku sumber, ditandai sebagai *Literature Note*, dan disinkronkan ke Graf Pengetahuan.
-  - **Otomasi Kurikulum (Curriculum Context)**: Tombol aksi langsung "Catat" pada kartu kompetensi (`PathDetailPage.tsx`) membuat catatan refleksi belajar terstruktur dan menautkannya ke simpul kompetensi via `createExplicitRelation`.
-  - **Inbox & Status Proses**: Catatan yang baru dibuat masuk ke kategori *Unprocessed* (Mentah) di Inbox. Setelah diproses (diberi tag, dihubungkan, atau disarikan), statusnya berubah menjadi *Processed*.
-  - **Folder Hierarkis & Tags**: Pengguna dapat menyusun catatan dalam folder fisik atau menggunakan sistem penandaan (*tagging*) lintas folder yang fleksibel.
-  - **Automated Knowledge Linking**: Sistem mendeteksi penyebutan entitas lain (buku, konsep, proyek, kompetensi, draf tulisan) secara real-time saat mengetik dan otomatis menautkannya ke *Knowledge Graph* tanpa tindakan manual.
-  - **AI Zettelkasten Assistant**: Panel AI khusus di sisi editor catatan yang dapat menganalisis konten catatan, menyarankan tag, merekomendasikan koneksi semantik, dan merangkum relasi.
+### 🧠 Otak Kedua (`NotesPage.tsx` & `NoteDetailPage.tsx`)
+Pusat pencatatan Zettelkasten ringkas dengan dukungan Markdown penuh dan rumus matematika **KaTeX**.
+- **Taksonomi Inti**: **Fleeting** (Sekilas -> masuk Inbox *Unprocessed*), **Literature** (Literatur terikat sumber/kutipan & fragmen), dan **Permanent** (Pemikiran matang mandiri *Processed*), selain kategori transisi (*knowledge*, *project*, *writing*, *personal*, *research*).
+- **Folder Hierarkis, Tag & Pencarian Semantik**: Penyaringan lipat pada mobile, pencarian teks maupun kemiripan makna lokal via vektor `Transformers.js`, pengelompokan folder bersarang, dan penandaan lintas-folder.
+- **Fragmen Sumber & Kejujuran Epistemik**: Mengaitkan kutipan langsung (`SourceFragment`), mengkalibrasi tingkat keandalan sumber (*Primer 1.0*, *Sekunder 0.7*, *Tersier 0.4*, *Belum Diverifikasi 0.1*) melalui `ReliabilityBadge`, menandai domain keilmuan (`epistemicDomain`), serta mengonfirmasi relasi buatan AI satu-ketuk lewat `ProvenanceBadge`.
+- **AI Zettelkasten Assistant (`AIAssistantDialog.tsx`)**: Merekomendasikan tag, ikon Lucide representatif, keterkaitan catatan/konsep, serta melakukan sintesis pertanyaan di atas korpus pengetahuan pengguna.
 
-### 💡 Konsep (Conceptual Knowledge Units)
-Modul pematangan unit-unit pemikiran abstrak yang diekstraksi dari berbagai literatur.
-- **Fungsi**: Menampung konsep inti yang memiliki definisi baku dan melacak asal-usul kelahirannya (*provenance*).
-- **Fitur Utama**:
-  - **Status Kedewasaan Konsep**: Melacak evolusi konsep dari tahap *Emerging* (Masih Berkembang), *Defined* (Sudah Terdefinisi), hingga *Mastered* (Sudah Dikuasai Sepenuhnya) — sesuai label yang benar-benar tampil di `ConceptsPage.tsx`.
-  - **Asal-Usul Rujukan (Source Fragments)**: Menghubungkan definisi konsep langsung ke kutipan kalimat atau halaman buku referensi di Pustaka.
-  - **Pembuat Flashcard dari Konsep**: Memungkinkan pembuatan kartu memori langsung dari sebuah Konsep (baik manual maupun via Generator AI yang menggunakan definisi konsep sebagai sumber).
-  - **Auto-Sync Relations**: Menyimpan konsep secara instan menghubungkan keterkaitan dengan seluruh catatan, buku, dan draf terkait di seluruh sistem.
-  - **Dukungan Graf Relasional**: Konsep otomatis terpetakan sebagai simpul sentral di dalam Graf Pengetahuan.
+### 💡 Konsep (`ConceptsPage.tsx`)
+Modul pengkristalan unit gagasan abstrak lintas literatur.
+- **Evolusi Kedewasaan**: Melacak tingkat kematangan konsep (*Emerging*, *Defined*, *Mastered*) dan domain epistemik.
+- **Provenance & Generator Flashcard**: Melampirkan bukti kutipan `SourceFragment` asal lahirnya konsep, filter konsep terverifikasi manual, serta membuat kartu memori SM-2 langsung dari definisi konsep via AI atau manual.
 
-### 📊 Graf Pengetahuan (Knowledge Graph)
-Visualisasi jaringan kognitif berbasis teori graf.
-- **Fungsi**: Membantu pengguna melihat hubungan tersembunyi antarkonsep yang telah mereka catat.
-- **Fitur Utama**:
-  - **Visualisasi D3.js**: Render graf dinamis di mana setiap simpul (*node*) merepresentasikan Catatan, Buku, Penulis, Proyek, Draf, atau Konsep, dan garis (*edge*) menggambarkan koneksi antar-elemen.
-  - **Dual Edge Engine (Explicit & Inferred)**: Menggabungkan relasi eksplisit yang disimpan dengan relasi implisit yang dipindai otomatis oleh *Auto-Linker Engine*, sehingga graf selalu utuh dan terkini.
-  - **Filter Tipe Simpul & Mode Layar Penuh**: Pengguna dapat menyembunyikan atau menampilkan tipe simpul tertentu dan memperbesar kanvas graf ke mode satu layar penuh (*fullscreen*).
-  - **Panel Rincian Relasi & Aksi Cepat**: Menampilkan daftar relasi masuk/keluar serta tombol "Tautkan Node" untuk pemindaian instan satu klik.
-  - **Bottom Sheet Detail Mobile**: Mengetuk simpul di layar ponsel memicu panel informasi meluncur dari bawah layar (*bottom sheet*), menjaga kanvas graf tetap terlihat.
+### 📊 Graf Pengetahuan (`KnowledgeGraphPage.tsx`)
+Visualisasi jaring kognitif interaktif berbasis **D3.js**.
+- **Dual Edge Engine**: Menggabungkan relasi eksplisit tersimpan dengan relasi terdeteksi otomatis (`autoLinker.ts`). Relasi AI yang belum diverifikasi manusia digambarkan dengan garis putus-putus dan opasitas proporsional terhadap skor keyakinan (`confidenceScore`).
+- **Kontrol Kanvas & Mobile Bottom Sheet**: Filter tipe simpul (*note*, *book*, *author*, *concept*, *writing*, *project*, *source_fragment*), mode layar penuh, tombol "Tautkan Node", serta laci detail bawah (*bottom sheet*) pada perangkat seluler.
 
-### 🔁 Latihan & Tinjauan (Spaced Repetition)
-Sistem pelatihan memori berbasis sains kognitif untuk mencegah kurva lupa (*forgetting curve*).
-- **Fungsi**: Mengunci pengetahuan penting ke dalam ingatan jangka panjang melalui kartu flash (*flashcards*).
-- **Fitur Utama**:
-  - **Algoritma SuperMemo-2 (SM-2)**: Melacak sejarah latihan pengguna dan menghitung hari tepat berikutnya kartu harus diulas kembali (interval) berdasarkan tingkat kesulitan ingatan.
-  - **AI Flashcard Generator**: Cukup klik satu tombol pada catatan penting, AI akan otomatis memindai konten tersebut dan mengekstrak 5-10 kartu flash tanya-jawab yang esensial.
-  - **AI Grading Assistant**: Saat menjawab kartu, pengguna tidak perlu mengetik jawaban persis sama dengan kunci jawaban. Cukup ketik pemahaman mereka, dan asisten AI akan menilai kebenaran konsep (*conceptual grading*) secara objektif dari skala kualitas 0-5.
+### 🔁 Latihan & Tinjauan (`ReviewPage.tsx` & `ReviewSessionPage.tsx`)
+Sistem *spaced repetition* berbasis sains kognitif untuk retensi jangka panjang.
+- **Algoritma SuperMemo-2 (SM-2)**: Menghitung interval pengulangan optimal (`interval`, `repetition`, `efactor`, `dueDate`) per kartu dan dek.
+- **AI Flashcard Generator & Conceptual Grading**: Mengekstrak 5–7 kartu atomik dari catatan atau konsep, dan menilai jawaban pengguna (baik lewat ketikan maupun dikte lisan `VoiceInputButton`) pada skala kualitas 0–5 beserta umpan balik ringkas.
 
 ---
 
 ## 4.4 Pilar 4: Ruang Kerja (Workspace Production)
 
-### 💼 Proyek (Project Board)
-Manajemen eksekusi tugas praktis untuk mengubah ilmu menjadi amal nyata.
-- **Fungsi**: Menyusun tugas-tugas terukur berdasarkan ide atau proyek yang sedang dikerjakan.
-- **Fitur Utama**:
-  - **Status Proyek**: Melacak proyek dari fase *Planned*, *Active*, *Review*, *Completed*, hingga *Archived*.
-  - **Sistem Daftar Tugas (Task Checklist)**: Menambahkan tugas konkret di bawah proyek, menyusun urutan, dan mencentangnya setelah selesai dikerjakan.
-  - **Automated Entity & Knowledge Linking**: Memindai judul dan deskripsi proyek saat dibuat atau diperbarui untuk secara otomatis menautkan konsep, literatur, atau catatan terkait. Menampilkan lencana relasi (*relation count badges*) dan panel khusus relasi pengetahuan terhubung.
-  - **Tampilan Tab Responsif**: Pengalihan cepat antara daftar proyek aktif dan arsip menggunakan tab sentuh horisontal.
+### 💼 Proyek (`ProjectsPage.tsx` & `ProjectDetailPage.tsx`)
+Manajemen eksekusi nyata agar pengetahuan berbuah karya terukur.
+- **Siklus & Daftar Tugas**: Status proyek (*Planned*, *Active*, *Review*, *Completed*, *Archived*) dan manajemen tugas (`todo`, `in-progress`, `done`) dengan kontrol sentuh `>= 44px` di seluler.
+- **Auto-Linking**: Pemindaian otomatis judul dan deskripsi proyek untuk menghubungkannya dengan buku, catatan, dan konsep di Graf Pengetahuan.
 
-### ✍️ Alur Menulis (Distraction-Free Writing Studio)
-Studio penulisan kreatif dengan pipa penerbitan 5-tahap.
-- **Fungsi**: Ruang tenang untuk merangkai karya tulis akhir seperti esai, artikel, kitab ringkasan, atau makalah ilmiah.
-- **Fitur Utama**:
-  - **Dual Mode View (Kanban & List)**: Menyajikan draf dalam bentuk kartu Kanban multi-kolom yang mendukung *snap-scroll* di ponsel atau tabel daftar (*List View*) yang ringkas.
-  - **Pipeline 5 Tahap Penerbitan**: Mengelola tulisan dari *Ide*, *Kerangka*, *Draf*, *Revisi*, hingga *Terbit*.
-  - **Fokus Sunyi & Penghitung Kata**: Editor Markdown minim gangguan dengan metrik jumlah kata dan estimasi waktu membaca secara langsung.
-  - **Live Detected Entities & Auto-Linking**: Panel samping (*ContextualSidebar*) mendeteksi entitas konsep, buku, dan catatan secara langsung (*real-time*), memungkinkan penyisipan sintaks `[[WikiLink]]` satu sentuhan dan penautan otomatis ke graf saat draf disimpan.
-  - **Integrasi Referensi Otak Kedua**: Mempermudah pengguna meninjau ulang catatan penting di Otak Kedua tanpa perlu keluar dari studio menulis.
-  - **Ekspor Literer Multi-Format**: Menu aksi ekspor terintegrasi yang mendukung:
-    - *Salin Markdown*: Menyalin konten beserta metadata Frontmatter YAML (`title`, `status`, `tags`, `words`, `created`, `updated`) ke papan klip.
-    - *Unduh Berkas (.md)*: Mengunduh draf tulisan sebagai berkas teks murni Markdown lokal.
-    - *Cetak Bersih / PDF*: Lembar gaya `@media print` khusus yang menghilangkan bilah navigasi, bilah sisi, tombol aksi, dan kontrol interaktif, menghasilkan dokumen esai siap cetak atau simpan ke PDF yang rapi dan elegan.
+### ✍️ Studio Menulis (`WritingPage.tsx` & `WritingDetailPage.tsx`)
+Lingkungan penulisan bebas gangguan dengan alur produksi 6-status (*Idea*, *Outline*, *Draft*, *Editing*, *Review*, *Published*).
+- **Kanban & List View**: Papan Kanban mendukung *snap-scroll* alami di layar mobile.
+- **Contextual Sidebar & WikiLink**: Mendeteksi entitas Otak Kedua secara langsung saat mengetik dan memungkinkan penyisipan `[[WikiLink]]` sekali klik tanpa meninggalkan editor.
+- **Ekspor Literer & Penerbitan**:
+  - Salin Markdown lengkap dengan *Frontmatter YAML* atau unduh berkas `.md`.
+  - **Ekspor Literer (`ExportLiteraryModal.tsx`)**: Pratinjau tipografi (Serif Klasik untuk cetak/e-book atau Sans Modern), Cetak Bersih PDF terisolasi A4 portrait, dan unduh **E-Book HTML Mandiri (`.html`)** siap baca luring.
+  - **Publikasikan via Webhook (`PublishWebhookModal.tsx`)**: Mengirim payload draf langsung ke CMS/webhook personal melalui proxy `/api/publishing/webhook`.
+
+---
+
+## 4.5 Pengaturan & Kedaulatan Data (`SettingsPage.tsx`)
+
+Pusat kendali teknis atas penyimpanan lokal perangkat, indeks vektor AI, migrasi arsitektur, dan integrasi penerbitan:
+- **Penyimpanan Lokal & Ruang Kerja**: Mengubah nama ruang kerja lokal, memantau status driver `IndexedDB` + jumlah total entitas di seluruh 8 store (`GlobalSyncBadge`), melihat kuota penyimpanan peramban, dan mengaktifkan izin **Persistent Storage** (`navigator.storage.persist()`).
+- **Backup Terpadu & Portabilitas Data**:
+  - **Cadangkan Data (JSON)**: Mengekspor seluruh 8 *object store* IndexedDB beserta preferensi lokal ke format `madrasah-backup-YYYY-MM-DD.json` (`madrasah-local-v2`).
+  - **Evakuasi Markdown (ZIP)**: Membundel catatan, tulisan, dan daftar pustaka ke dalam berkas `.zip` terstruktur memakai `JSZip`.
+  - **Pulihkan Data (Impor)**: Memvalidasi berkas JSON backup dan menampilkan dialog ringkasan jumlah entitas sebelum menimpa penyimpanan lokal.
+  - **Zona Bahaya**: Penghapusan total terkonfirmasi terhadap seluruh database lokal dan preferensi.
+- **Bantuan & Tur Interaktif**: Memulai ulang panduan pengenalan antarmuka (`OnboardingTour`).
+- **AI & Pencarian Semantik (Lokal)**: Menampilkan cakupan vektor `Transformers.js` (`indexedNotes`/`totalNotes`, `indexedDrafts`/`totalDrafts`) serta tombol **Indeks Ulang Data** secara inkremental maupun penuh.
+- **Pembaruan Arsitektur Data (V2) & Kaidah Ta'dib**: Menjalankan migrasi catatan lama ke `SourceFragment` (`migrateNotesToFragments`) serta **Audit Relasi AI** (`auditAiRelationsWithSummary`) untuk menjamin tidak ada relasi AI yang terverifikasi otomatis tanpa persetujuan pengguna.
+- **Penerbitan Pihak Ketiga & Webhook**: Mengonfigurasi nama platform tujuan, target Webhook URL, opsional Secret/Bearer Token (`publishingStore`), serta tombol **Uji Koneksi (Test Webhook)** langsung.

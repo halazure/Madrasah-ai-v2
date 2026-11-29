@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, FileText, PenLine, Briefcase, Book, Network, Brain, Plus, Command, CornerDownLeft, Loader2 } from "lucide-react";
 import { Dialog, DialogContent } from "../ui/Dialog";
+import { VoiceInputButton } from "../ui/VoiceInputButton";
 import { useNotesStore } from "../../store/notesStore";
 import { useWritingStore } from "../../store/writingStore";
 import { useProjectsStore } from "../../store/projectsStore";
@@ -162,18 +163,27 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px] p-0 overflow-hidden bg-white shadow-2xl border-0 rounded-2xl">
-        <div className="flex items-center pl-4 pr-12 py-4 border-b border-gray-100">
-          <Search className="w-5 h-5 text-gray-400 shrink-0 mr-3" />
+    <Dialog open={open} onOpenChange={onOpenChange} maxWidthClass="max-w-[640px]">
+      <DialogContent className="p-0 overflow-hidden bg-white">
+        <div className="flex items-center gap-2 pl-4 pr-12 py-3.5 border-b border-gray-100">
+          <Search className="w-5 h-5 text-gray-400 shrink-0 mr-1" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari atau ketik perintah..."
+            placeholder="Cari atau ucapkan perintah..."
             className="flex-1 min-w-0 bg-transparent border-none outline-none text-gray-900 placeholder:text-gray-400 text-base sm:text-lg font-sans"
           />
-          <kbd className="hidden sm:inline-flex items-center justify-center h-6 px-2 text-[10px] font-medium text-gray-400 bg-gray-100 rounded-md border border-gray-200">ESC</kbd>
+          <VoiceInputButton
+            targetRef={inputRef}
+            value={query}
+            onValueChange={setQuery}
+            mode="replace"
+            variant="compact"
+            statusPlacement="popover"
+            label="Cari dengan suara"
+          />
+          <kbd className="hidden sm:inline-flex items-center justify-center h-6 px-2 text-[10px] font-medium font-mono text-gray-400 bg-gray-100 rounded-lg border border-gray-200 shrink-0">ESC</kbd>
         </div>
         
         {isModelLoading && (
@@ -207,7 +217,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     onClick={result.action}
                     className="w-full flex items-center gap-3 px-3 py-3 text-left hover:bg-white hover:shadow-sm rounded-xl transition-all focus:bg-white focus:shadow-sm focus:outline-none group border border-transparent hover:border-gray-200"
                   >
-                    <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center shrink-0 group-hover:bg-gray-50 group-hover:text-gray-900 transition-colors">
+                    <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center shrink-0 group-hover:bg-gray-50 group-hover:text-gray-900 transition-colors">
                       <Icon className="w-5 h-5 text-gray-500 group-hover:text-gray-900" />
                     </div>
                     <div className="flex-1 min-w-0">

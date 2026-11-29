@@ -31,19 +31,20 @@ Fokus utama pengguna adalah membaca, merenung, menulis, dan melatih ingatan. Ole
 | Kategori | Elemen Desain | Kelas / Komponen Terkait | Keterangan |
 | :--- | :--- | :--- | :--- |
 | **Tipografi** | Display (Judul Utama) | `font-display` (Plus Jakarta Sans) | Memberikan karakter modern, ramah, dan profesional pada setiap tajuk (`h1`, `h2`, `h3`, `DialogTitle`). |
-| | Body (Isi Teks) | `font-sans` (Inter) | Keterbacaan optimal di berbagai resolusi layar ponsel maupun monitor desktop. |
-| | Code / Meta | `font-mono tabular-nums` (JetBrains Mono) | Menampilkan metadata waktu, angka, statistik, dan status teknis secara sejajar. |
-| **Lengkukan** | Kartu Utama / Dialog | `rounded-2xl` | Memberikan kesan modern dan ramah pada elemen kontainer berukuran besar. |
-| | Tombol / Input | `rounded-xl` | Standar konsisten untuk area interaktif berukuran kecil-menengah. |
+| | Body (Isi Teks) | `font-sans` (Inter) | Keterbacaan optimal di seluruh layar aplikasi, editor catatan, pratinjau draf, dan kartu kutipan interaktif (opsi serif hanya di ekspor literer/cetak PDF). |
+| | Code / Meta | `font-mono tabular-nums` (JetBrains Mono) | Menampilkan metadata waktu, penghitung durasi dikte, angka, statistik, dan status teknis secara sejajar. |
+| **Lengkukan** | Kartu Utama / Dialog | `rounded-2xl` | Memberikan kesan modern dan konsisten pada kartu, modal, dan kontainer identitas utama. |
+| | Tombol / Input | `rounded-xl` | Standar konsisten untuk tombol, input formulir, `select`, `textarea`, serta logo `[M]`. |
 | **Primitif UI** | Header Halaman | `PageHeader` | Menyeragamkan judul, subjudul, dan slot aksi utama di seluruh halaman tingkat atas (`max-w-7xl`). |
-| | Metadata Tanpa Pill | `MetadataRow` | Menampilkan atribut teks bersih (`text-xs font-mono text-gray-500`) dengan pemisah titik tengah (`·`) tanpa kotak atau kapsul statis. |
+| | Metadata Tanpa Pill | `MetadataRow` | Menampilkan atribut teks bersih (`text-xs font-mono tabular-nums text-gray-500`) dengan pemisah titik tengah (`·`) tanpa kotak atau kapsul statis. |
 | | Keadaan Kosong | `EmptyState` | Wadah seragam dengan batas putus-putus, ikon monokrom `rounded-2xl`, serta ajakan aksi yang ringkas. |
 | | Konfirmasi Aksi | `ConfirmDialog` | Menggantikan seluruh `window.confirm` dan `window.alert` bawaan browser dengan modal monokrom `z-[100]`. |
-| **Warna** | Latar Belakang | `bg-gray-50/50` / `bg-white` | Bersih, sejuk, dan konsisten di seluruh modul. |
+| | Dikte Suara Terpadu | `VoiceInputButton` | Kontrol mikrofon monokrom `>= 44px` di seluler dengan penghitung durasi `tabular-nums`, pengalih bahasa (`ID/EN/AR`), dan status popover/inline. |
+| **Warna** | Latar Belakang | `bg-gray-50/50` / `bg-white` | Bersih, sejuk, dan konsisten di seluruh modul (pesan error memakai `bg-gray-100 border-gray-300 text-gray-900`). |
 | | Teks Utama | `text-gray-900` | Kontras tinggi (WCAG AA compliant) tanpa terlalu tajam di mata. |
 | | Teks Sekunder | `text-gray-500` | Digunakan untuk petunjuk input, metadata, atau teks pendukung. |
-| | Batas Elemen | `border-gray-200` | Garis pembatas tipis yang elegan dan transparan. |
-| **Ikonografi** | Ikon Set Tunggal | `@lucide-react` | Konsistensi visual mutlak tanpa mencampur SVG mentah eksternal. |
+| | Batas Elemen | `border-gray-200` | Garis pembatas tipis yang elegan dan merata (tanpa garis aksen kiri tebal `border-l-*` pada kotak kutipan). |
+| **Ikonografi** | Ikon Set Tunggal | `@lucide-react` | Konsistensi visual mutlak tanpa mencampur ikon SVG kustom (pengecualian khusus kanvas graf data D3.js). |
 
 ---
 
@@ -60,9 +61,10 @@ Pada seluruh modul dengan sub-kategori (seperti **Pustaka**, **Proyek**, **Catat
 ### 3. Papan Kanban Snap-Scroll
 Pada tampilan Kanban di modul **Alur Menulis**, kolom status diletakkan dalam kontainer horisontal dengan dukungan penangkapan gulir (`snap-x snap-mandatory w-[82vw] sm:w-72`) agar pengguna ponsel dapat beralih antarkolom dengan usapan jari yang alami.
 
-### 4. Penataan Layering (Z-Index Harmony)
-Untuk menjamin tidak adanya tumpang tindih visual yang merusak fungsionalitas:
-- **Mobile Nav**: Diberikan kelas `z-40` atau `z-50` menempel pada bagian bawah viewport.
+### 4. Penataan Layering (Z-Index Harmony) & Laci Navigasi Seluler (`MobileNav`)
+Untuk menjamin tidak adanya tumpang tindih visual di layar sempit (`< 390px`) maupun antar-overlay:
+- **Mobile Nav**: Diberikan kelas `z-50` menempel pada bagian bawah viewport dengan 5 tombol akses cepat `min-h-[44px]`.
+- **Header Laci Menu (`z-[60]`)**: Dipisah menjadi dua tingkat: baris atas khusus **Identitas `[M]` + `GlobalSyncBadge` + nama ruang kerja + tombol Tutup (`w-11 h-11`)**, diikuti strip aksi cepat 3-kolom (**Dikte**, **Kilat**, **Cari**) berlabel jelas (`min-h-[44px]`) sehingga bebas tabrakan teks maupun ikon.
 - **Dialog Modal / ConfirmDialog**: Wajib diletakkan pada kelas **`z-[100]`** serta dilapisi efek blur redup (`backdrop-blur-[4px] bg-black/45`) di latar belakang untuk memisahkan fokus kognitif secara tegas dari bilah navigasi bawah.
 
 ### 5. Penyaringan Pintar (Smart Accordion Drawer)
@@ -99,12 +101,12 @@ Modal informasi sistem (**AboutDialog**) dirancang sebagai representasi visual m
 +-------------------------------------------------------------+
 ```
 
-- **Geometri Sudut (*Corner Radius*)**: Menggunakan `rounded-2xl` untuk kontainer modal dan badge ikon otak, selaras dengan sistem lengkungan Madrasah.
+- **Geometri Sudut (*Corner Radius*)**: Menggunakan `rounded-2xl` untuk kontainer modal, badge ikon otak, dan kartu kutipan, selaras dengan sistem lengkungan Madrasah.
 - **Hierarki Informasi**:
   1. **Badge Ikon Identitas**: Kontainer `w-16 h-16 bg-gray-900 rounded-2xl` dengan ikon `Brain` putih.
   2. **Tipografi Judul**: `font-display font-bold text-xl` (Plus Jakarta Sans) dipadukan dengan label monospace `font-mono text-[11px] tracking-[0.18em]`.
   3. **Grid Metadata**: Menampilkan Versi (`v1.2.5`) dan Kreator (`Egi Setia`) dalam pembagian kolom 2-jalur dengan garis pemisah `border-y border-gray-100`.
-  4. **Kartu Kutipan (*Quote Card*)**: Kontainer `bg-gray-50 rounded-2xl` membingkai kalimat hikmah dengan tipografi serif italic `text-gray-700` dan atribusi riwayat.
+  4. **Kartu Kutipan (*Quote Card*)**: Kontainer `bg-gray-50 rounded-2xl` membingkai kalimat hikmah dengan tipografi `font-sans italic text-gray-700` dan atribusi riwayat.
   5. **Keterangan Penyimpanan**: Footer bersih `© {tahun} Madrasah · Penyimpanan Lokal IndexedDB` tanpa tautan placeholder mati.
 
 

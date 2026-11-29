@@ -1,7 +1,8 @@
 import { fetchWithAuth } from '../../lib/api';
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
+import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
 import { ArrowLeft, CheckCircle2, BrainCircuit, Loader2 } from "lucide-react";
 import { useReviewStore } from "../../store/reviewStore";
 import { MarkdownRenderer } from "../../components/ui/MarkdownRenderer";
@@ -26,6 +27,7 @@ export function ReviewSessionPage() {
   const [completed, setCompleted] = useState(dueCards.length === 0);
   
   const [userAnswer, setUserAnswer] = useState("");
+  const answerInputRef = useRef<HTMLTextAreaElement>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState<{isCorrect: boolean, quality: number, feedback: string} | null>(null);
 
@@ -157,13 +159,25 @@ export function ReviewSessionPage() {
               )}
             </div>
           ) : (
-             <div className="p-4 sm:p-6 bg-gray-50 border-t border-gray-100 flex flex-col items-center gap-4">
+             <div className="p-4 sm:p-6 bg-gray-50 border-t border-gray-100 flex flex-col items-center gap-3">
+                <div className="w-full flex items-start justify-between gap-2">
+                  <span className="text-xs font-medium text-gray-500 pt-2">
+                    Ketik atau ucapkan jawaban hafalan Anda
+                  </span>
+                  <VoiceInputButton
+                    targetRef={answerInputRef}
+                    value={userAnswer}
+                    onValueChange={setUserAnswer}
+                    label="Jawab Lisan"
+                  />
+                </div>
                 <textarea
+                  ref={answerInputRef}
                   value={userAnswer}
                   onChange={(e) => setUserAnswer(e.target.value)}
                   className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 resize-none"
                   rows={3}
-                  placeholder="Ketik jawaban Anda di sini untuk dinilai AI (Opsional)..."
+                  placeholder="Ketik atau dikte jawaban Anda di sini untuk dinilai AI (Opsional)..."
                 />
                 <div className="flex flex-col sm:flex-row gap-2 w-full max-w-md">
                   <Button variant="outline" className="flex-1 gap-2" onClick={() => setShowAnswer(true)}>

@@ -1,12 +1,12 @@
 # 📊 05. Model Data dan Integrasi API Backend
 
-Seluruh struktur data di dalam **Madrasah — Personal Knowledge Operating System** diketik secara ketat menggunakan TypeScript di sisi klien dan diterjemahkan ke dalam interaksi rute API terstruktur untuk integrasi AI di sisi server.
+Seluruh struktur data di dalam **Madrasah — Personal Knowledge Operating System** diketik secara ketat menggunakan TypeScript di sisi klien (`src/types/index.ts`) dan dipersistensikan ke dalam 8 *object store* IndexedDB (`madrasah_db`), sementara pemrosesan kecerdasan buatan serta resolusi metadata eksternal ditangani melalui rute Express di `server/app.ts`.
 
 ---
 
 ## 5.1 Spesifikasi Model Data (TypeScript Schemas)
 
-Semua entitas data dideklarasikan di `src/types/index.ts` untuk menjamin konsistensi di seluruh modul frontend. Setiap entitas mengadopsi metadata revisi lokal (`SyncMetadata`) untuk pelacakan pembaruan di IndexedDB:
+Setiap entitas data mengadopsi metadata revisi lokal (`SyncMetadata`) untuk pelacakan pembaruan yang rapi di IndexedDB:
 
 ```typescript
 export type UUID = string;
@@ -27,14 +27,23 @@ export interface Author extends SyncMetadata {
   createdAt: number;
 }
 
+export interface Category extends SyncMetadata {
+  id: UUID;
+  name: string;
+  createdAt: number;
+}
+
 export type BookStatus = 'wishlist' | 'owned' | 'reading' | 'finished' | 'summarized' | 'connected' | 'applied' | 'published';
+export type MaterialType = 'book' | 'kitab' | 'article' | 'module';
 
 export interface Book extends SyncMetadata {
   id: UUID;
   title: string;
   authorId: UUID | null;
   categoryId: UUID | null;
+  materialType?: MaterialType;
   isbn?: string;
+  sourceUrl?: string;
   status: BookStatus;
   progress: number;
   totalPages?: number;
@@ -43,7 +52,32 @@ export interface Book extends SyncMetadata {
   createdAt: number;
 }
 
+export interface ReadingLog extends SyncMetadata {
+  id: UUID;
+  bookId: UUID;
+  date: number; // timestamp
+  pagesRead: number;
+  startPage: number;
+  endPage: number;
+  notes?: string;
+  createdAt: number;
+}
+
 export type EditionLanguagePreference = 'all' | 'id' | 'original';
+
+export type BookCatalogSource =
+  | 'Open Library'
+  | 'Digital Archive'
+  | 'Google Books'
+  | 'Crossref'
+  | 'OpenAlex'
+  | 'Wikidata'
+  | 'Web Search (AI)';
+
+export interface GroundingSourceLink {
+  title?: string;
+  uri: string;
+}
 
 export interface BookCandidate {
   id: string;
@@ -55,19 +89,32 @@ export interface BookCandidate {
   publisher?: string;
   publishedYear?: string;
   language?: string;
-  source: 'Open Library' | 'Digital Archive' | 'Google Books';
+  source: BookCatalogSource;
+  sourceUrl?: string;
+  suggestedMaterialType?: MaterialType;
+  groundingSources?: GroundingSourceLink[];
   isEstimated: boolean;
   matchScore?: number;
 }
 
-export interface ReadingLog extends SyncMetadata {
-  id: UUID;
-  bookId: UUID;
-  date: number; // timestamp
-  pagesRead: number;
-  startPage: number;
-  endPage: number;
-  createdAt: number;
+export interface BookInfoResponse {
+  totalPages: number;
+  coverUrl: string;
+  isEstimated: boolean;
+  author?: string;
+  isbn?: string;
+  title?: string;
+  candidates?: BookCandidate[];
+}
+
+export interface UrlMetadataResponse {
+  title: string;
+  authorName?: string;
+  publishedYear?: string;
+  sourceUrl: string;
+  coverUrl?: string;
+  totalPages?: number;
+  suggestedMaterialType: MaterialType;
 }
 ```
 
@@ -75,6 +122,28 @@ export interface ReadingLog extends SyncMetadata {
 ```typescript
 export type NoteType = 'fleeting' | 'literature' | 'permanent' | 'knowledge' | 'project' | 'writing' | 'personal' | 'research';
 export type NoteStatus = 'unprocessed' | 'processed';
+export type EpistemicDomain = 'umum' | 'akidah' | 'fiqih' | 'tasawuf' | 'sejarah';
+export type ConceptEvolutionStatus = 'emerging' | 'defined' | 'mastered';
+
+export interface SourceFragment extends SyncMetadata {
+  id: UUID;
+  sourceId: UUID | null;
+  quote: string;
+  location: string;
+  context?: string;
+  reliabilityScore: number;
+  createdAt: number;
+}
+
+export interface Concept extends SyncMetadata {
+  id: UUID;
+  name: string;
+  definition: string;
+  aliases: string[];
+  evolutionStatus: ConceptEvolutionStatus;
+  epistemicDomain?: EpistemicDomain;
+  createdAt: number;
+}
 
 export interface Note extends SyncMetadata {
   id: UUID;
@@ -87,29 +156,22 @@ export interface Note extends SyncMetadata {
   sourceId?: UUID | null;
   folderId: UUID | null;
   tags: UUID[];
+  embedding?: number[];
   icon?: string;
+  epistemicDomain?: EpistemicDomain;
   createdAt: number;
 }
 
-export type ConceptEvolutionStatus = 'emerging' | 'defined' | 'mastered';
-
-export interface Concept extends SyncMetadata {
+export interface Folder extends SyncMetadata {
   id: UUID;
   name: string;
-  definition: string;
-  aliases: string[];
-  evolutionStatus: ConceptEvolutionStatus;
+  parentId: UUID | null;
   createdAt: number;
 }
 
-export interface SourceFragment extends SyncMetadata {
+export interface Tag extends SyncMetadata {
   id: UUID;
-  sourceId: UUID | null;
-  quote: string;
-  location: string;
-  context?: string;
-  reliabilityScore: number;
-  createdAt: number;
+  name: string;
 }
 ```
 
@@ -139,11 +201,13 @@ export interface Competency extends SyncMetadata {
   order: number;
   bookIds: UUID[];
   outputIds: UUID[];
+  assessmentStatus?: 'pending' | 'passed' | 'failed';
 }
 ```
 
 ### 4. Entitas Proyek & Studio Menulis
 ```typescript
+export type TaskStatus = 'todo' | 'in-progress' | 'done';
 export type ProjectStatus = 'planned' | 'active' | 'review' | 'completed' | 'archived';
 
 export interface Project extends SyncMetadata {
@@ -155,6 +219,15 @@ export interface Project extends SyncMetadata {
   createdAt: number;
 }
 
+export interface Task extends SyncMetadata {
+  id: UUID;
+  projectId: UUID | null;
+  title: string;
+  status: TaskStatus;
+  order: number;
+  createdAt: number;
+}
+
 export type WritingStatus = 'idea' | 'outline' | 'draft' | 'editing' | 'review' | 'published';
 
 export interface Draft extends SyncMetadata {
@@ -162,15 +235,14 @@ export interface Draft extends SyncMetadata {
   title: string;
   content: string;
   status: WritingStatus;
+  embedding?: number[];
   icon?: string;
   tags?: string[];
   createdAt: number;
 }
 ```
 
-### 5. Entitas Graf Pengetahuan (Nodes & Relations)
-Entitas ini adalah tulang punggung Graf Pengetahuan dan lapisan Ta'dib (lihat `docs/10_tadib_layer_prd.md`). Sebelumnya tidak terdokumentasi di sini meski sudah ada di `src/types/index.ts` — celah ini diperbaiki agar dokumentasi konsisten dengan kode sumber.
-
+### 5. Entitas Graf Pengetahuan (Nodes, Edges & Relations)
 ```typescript
 export type NodeType = 'note' | 'book' | 'author' | 'concept' | 'writing' | 'project' | 'source_fragment';
 
@@ -180,15 +252,19 @@ export interface Node {
   type: NodeType;
 }
 
+export type RelationType = 'supports' | 'contradicts' | 'expands_on' | 'defines' | 'is_a' | 'part_of' | 'references' | 'applies';
+export type RelationCreator = 'user' | 'ai_agent';
+
 export interface Edge {
   id: UUID;
   source: UUID;
   target: UUID;
   label?: string;
+  verifiedBySystem?: boolean;
+  confidenceScore?: number;
+  createdBy?: RelationCreator;
+  verifiedAt?: number;
 }
-
-export type RelationType = 'supports' | 'contradicts' | 'expands_on' | 'defines' | 'is_a' | 'part_of' | 'references' | 'applies';
-export type RelationCreator = 'user' | 'ai_agent';
 
 export interface Relation extends SyncMetadata {
   id: UUID;
@@ -204,7 +280,7 @@ export interface Relation extends SyncMetadata {
 }
 ```
 
-*Catatan status: Relasi buatan `ai_agent` di `src/utils/autoLinker.ts` dan `src/hooks/useKnowledgeGraph.ts` selalu menggunakan `confidenceScore` aktual dan `verifiedBySystem: false` sampai pengguna mengetuk konfirmasi di `ProvenanceBadge` (yang mencatat `verifiedAt`). Audit Ta'dib di Pengaturan hanya menormalkan relasi AI tanpa `verifiedAt`.*
+*Catatan Kaidah Ta'dib: Relasi buatan `ai_agent` di `src/utils/autoLinker.ts` dan `src/hooks/useKnowledgeGraph.ts` selalu menggunakan `confidenceScore` aktual dan `verifiedBySystem: false` sampai pengguna menekan konfirmasi eksplisit pada `ProvenanceBadge` (yang menyimpan `verifiedAt`).*
 
 ### 6. Entitas Spaced Repetition (Review)
 ```typescript
@@ -236,53 +312,52 @@ export interface Flashcard extends SyncMetadata {
 
 ## 5.2 Antarmuka API Backend (Express Router)
 
-Server backend (`server.ts`) mengekspos 7 endpoint fungsional khusus untuk memproses tugas-tugas kognitif bertenaga AI secara aman:
+Aplikasi Express (`server/app.ts`, dibungkus oleh `server.ts` untuk dev/Node.js dan `api/index.ts` untuk Vercel) mengekspos **12 endpoint** aktif di bawah prefiks `/api`:
 
-| Endpoint | Metode | Parameter Payload (JSON) | Deskripsi Respons (JSON) | Peran AI & Model |
+| Endpoint | Metode | Parameter Payload (JSON) | Deskripsi Respons (JSON) | Peran Sistem & Model |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/ai/zettelkasten` | `POST` | `{ prompt: string, notes: Note[], concepts: Concept[], fragments: SourceFragment[], relations: Relation[] }` | `{ result: string }` | Menganalisis jaringan pengetahuan pengguna, melacak asal-usul (*provenance*), dan merumuskan sintesis baru dalam sintaks Markdown. |
-| `/api/ai/suggest-tags` | `POST` | `{ content: string, notes: Note[], concepts: Concept[] }` | `{ tags: string[], icon: string, connections: string[] }` | Menganalisis catatan baru untuk memberikan rekomendasi tag fungsional, ikon representatif dari Lucide-react, dan tautan catatan relevan. |
-| `/api/ai/generate-flashcards` | `POST` | `{ content: string }` | `{ flashcards: [{ front: string, back: string }] }` | Membaca catatan secara komprehensif untuk mengekstrak 5-10 kartu tanya-jawab esensial guna latihan memori terdistribusi. |
-| `/api/ai/grade-flashcard` | `POST` | `{ question: string, correctAnswer: string, userAnswer: string }` | `{ isCorrect: boolean, quality: number, feedback: string }` | Menilai keselarasan konseptual jawaban pengguna dibandingkan kunci jawaban asli berdasarkan skala kualitas SuperMemo-2 (skala 0-5). |
-| `/api/ai/generate-syllabus` | `POST` | `{ topic: string }` | `{ title: string, description: string, phases: [{ title, description, order, competencies: [...] }] }` | Merancang kurikulum modular baru lengkap dengan Fase Belajar dan Kompetensi dari topik masukan pengguna. |
-| `/api/ai/summarize-literature` | `POST` | `{ content: string }` | `{ mainProblem: string, methodology: string, conclusion: string }` | Memindai dokumen akademik panjang untuk menyaring tiga intisari utama: Masalah Utama, Metodologi, dan Kesimpulan Akhir. |
-| `/api/ai/book-info` | `POST` | `{ title?: string, author?: string, isbn?: string, languagePref?: 'all' \| 'id' \| 'original', forceRefresh?: boolean }` | `{ candidates: BookCandidate[], totalPages: number, coverUrl: string, isEstimated: boolean, title?: string, author?: string, isbn?: string }` | Resolusi metadata faktual tingkat edisi secara paralel dari **Open Library** (`/isbn/{isbn}.json`, `/works/{id}/editions.json`, dan pengayaan `ocaid`) serta **Digital Archive Entries** (`archive.org/advancedsearch.php` `mediatype:texts`) dengan verifikasi `HEAD` URL sampul serta filter ketat anti-tiruan, anti-artikel jurnal, dan validasi penulis (berjalan paralel dengan Google Books dari browser klien, 0 token AI). |
+| `/api/health` | `GET` | — | `{ status: 'ok', service: 'madrasah-api', timestamp, environment }` | Pemeriksaan status operasional server lokal maupun *serverless* Vercel. |
+| `/api/ai/zettelkasten` | `POST` | `{ prompt, notes, concepts, fragments, relations }` | `{ result: string }` | Analisis korpus pengetahuan, penelusuran *provenance*, dan sintesis Markdown (`gemini-4-hydrogen`). |
+| `/api/ai/suggest-tags` | `POST` | `{ content, notes, concepts }` | `{ tags, icon, connections }` | Rekomendasi tag, nama ikon Lucide, dan tautan catatan relevan (`gemini-3.1-flash-lite`). |
+| `/api/ai/generate-flashcards` | `POST` | `{ content }` | `{ flashcards: [{ front, back }] }` | Ekstraksi 5–7 kartu tanya-jawab atomik berprinsip MIP (`gemini-4-hydrogen`). |
+| `/api/ai/grade-flashcard` | `POST` | `{ question, correctAnswer, userAnswer }` | `{ isCorrect, quality, feedback }` | Penilaian keselarasan konsep jawaban tertulis/lisan ke skala SuperMemo-2 0–5 (`gemini-3.1-flash-lite`). |
+| `/api/ai/generate-syllabus` | `POST` | `{ topic }` | `{ title, description, phases: [...] }` | Penyusunan kurikulum 3 fase beserta daftar kompetensi terstruktur (`gemini-4-hydrogen`). |
+| `/api/ai/summarize-literature` | `POST` | `{ content }` | `{ mainProblem, methodology, conclusion }` | Ringkasan literatur tiga pilar: masalah utama, metodologi, dan kesimpulan (`gemini-3.1-flash-lite`). |
+| `/api/ai/transcribe-audio` | `POST` | `{ audioBase64, mimeType, language? }` | `{ transcript, language }` | Fallback Voice-to-Text berbasis `MediaRecorder` dengan validasi MIME dan batas 10 MB (`gemini-3.5-transcribe`). |
+| `/api/ai/book-info` | `POST` | `{ title?, author?, isbn?, languagePref?, forceRefresh? }` | `BookInfoResponse` (`candidates`, `totalPages`, `coverUrl`, `isEstimated`, ...) | Kaskade paralel **Open Library**, **Digital Archive**, **Crossref**, **OpenAlex**, **Wikidata**, dan Google Books server opsional (`GOOGLE_BOOKS_API_KEY`) + validasi `HEAD` sampul (0 token AI). |
+| `/api/ai/book-info-web` | `POST` | `{ title?, author?, isbn?, languagePref? }` | `{ candidates, groundingSources }` | Cadangan *opt-in* pencarian web memakai `@google/genai` Search Grounding (`gemini-3.1-flash-lite` -> `gemini-4-hydrogen`) beserta tautan sumber rujukan. |
+| `/api/ai/url-metadata` | `POST` | `{ urlOrDoi }` | `UrlMetadataResponse` | Ekstraktor metadata aman anti-SSRF (resolusi DOI Crossref & meta tag HTML halaman artikel/modul). |
+| `/api/publishing/webhook` | `POST` | `{ targetUrl, secret?, payload }` | `{ success, status, statusText, response }` | Proxy penerbitan eksternal (*timeout* 15 detik, validasi `http/https`, header `Authorization: Bearer` & `X-Webhook-Secret` bila *secret* diisi). |
 
 ---
 
 ## 5.3 Keamanan, Kontrol Trafik, dan Optimasi
 
-Untuk melindungi infrastruktur server serta menghemat biaya konsumsi API pihak ketiga, server Express.js di Madrasah dilengkapi tiga lapisan proteksi internal:
+Server Express di Madrasah dilengkapi lima lapisan proteksi internal:
 
 ### 1. Mesin AI Tunggal Google Gemini (Hybrid Hemat Token)
-Server backend berkomunikasi langsung dengan **Google Gemini API** melalui SDK resmi `@google/genai` (`User-Agent: 'aistudio-build'`) menggunakan pemetaan model hybrid berbasis beban dan efisiensi kuota:
+Server berkomunikasi langsung dengan **Google Gemini API** melalui SDK resmi `@google/genai` (`User-Agent: 'aistudio-build'`) dengan perutean 3 lapis model:
 1. **Jalur Ringan & Kuantitas Tinggi — `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`)**:
-   - Tanpa konsumsi *thinking tokens*, latensi terendah, dan kapasitas kuota harian maksimal.
-   - Digunakan oleh: `/api/ai/suggest-tags`, `/api/ai/grade-flashcard`, `/api/ai/summarize-literature`, dan cadangan otomatis saat model sintesis sibuk.
+   - Tanpa konsumsi *thinking tokens*, latensi terendah, kapasitas kuota harian maksimal.
+   - Dipakai untuk `/api/ai/suggest-tags`, `/api/ai/grade-flashcard`, `/api/ai/summarize-literature`, pencarian web `/api/ai/book-info-web`, dan model failover cepat.
 2. **Jalur Sintesis & Struktur Kompleks — `gemini-4-hydrogen` (`ThinkingLevel.LOW`)**:
-   - Penalaran terukur dengan anggaran *thinking* minimum agar kualitas sintesis dan skema JSON tetap tajam namun tetap irit token.
-   - Digunakan oleh: `/api/ai/zettelkasten`, `/api/ai/generate-flashcards`, dan `/api/ai/generate-syllabus`.
-3. **Ketahanan & Pengaman Kesalahan**:
-   - *Exponential backoff* otomatis untuk lonjakan sementara `503`/`UNAVAILABLE`, `abortSignal` batas waktu per model (~20s saat tersedia model cadangan) untuk failover lintas model cepat ke `gemini-3.1-flash-lite` pada `429`/`404`/timeout, serta pesan diagnostik jelas menuju **Settings > Secrets** bila `GEMINI_API_KEY` belum terpasang atau tidak valid.
+   - Penalaran terukur dengan anggaran *thinking* minimum agar skema JSON dan sintesis lintas-catatan tetap tajam.
+   - Dipakai untuk `/api/ai/zettelkasten`, `/api/ai/generate-flashcards`, dan `/api/ai/generate-syllabus`.
+3. **Jalur Transkripsi Suara — `gemini-3.5-transcribe`**:
+   - Dikhususkan untuk `/api/ai/transcribe-audio` (`id-ID`, `en-US`, `ar-SA`) dengan batas payload audio 10 MB dan validasi daftar MIME (`audio/webm`, `audio/mp4`, `audio/ogg`, `audio/wav`).
+4. **Ketahanan & Pengaman Kesalahan**:
+   - *Exponential backoff* untuk lonjakan beban `503`/`UNAVAILABLE`, `abortSignal` ~20s untuk failover lintas model pada `429`/`404`/timeout, serta pesan diagnostik terstruktur bila `GEMINI_API_KEY` belum terpasang.
 
-### 2. Kompresi Konteks & Formula per Fitur AI
-Setiap endpoint menerapkan pemangkasan input di klien (`prepareSuggestTagsPayload`, `prepareZettelkastenPayload`, `prepareContentExcerpt`) dan server (`compactText`, `headTailExcerpt`, `selectRelevantZettelkastenContext`) dengan format JSON ketat:
-- **/api/ai/zettelkasten**: `gemini-4-hydrogen` (`ThinkingLevel.LOW`), seleksi 6 catatan, 6 konsep, 5 fragmen, dan 8 relasi paling relevan terhadap kata kunci prompt (Timeout 45s).
-- **/api/ai/suggest-tags**: `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), konten *head+tail* ≤2.200 karakter + maks 15 judul catatan & 12 konsep (Timeout 45s).
-- **/api/ai/generate-flashcards**: `gemini-4-hydrogen` (`ThinkingLevel.LOW`), konten *head+tail* ≤4.500 karakter, menghasilkan 5–7 kartu atomik MIP (Timeout 48s).
-- **/api/ai/grade-flashcard**: `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), evaluasi semantik skala SM-2 (0–5) dengan feedback 1–2 kalimat (Timeout 45s).
-- **/api/ai/generate-syllabus**: `gemini-4-hydrogen` (`ThinkingLevel.LOW`) dengan failover otomatis ke `gemini-3.1-flash-lite`, topik ≤300 karakter, menghasilkan 3 fase × 3–4 kompetensi ringkas (Timeout 45s).
-- **/api/ai/summarize-literature**: `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), konten *head+tail* ≤4.500 karakter, menghasilkan 3 pilar telaah (Timeout 45s).
-- **/api/ai/book-info**: Pencarian paralel Google Books langsung di browser klien (`src/lib/bookCatalog.ts`) + resolusi edisi spesifik Open Library & Digital Archive Entries (`archive.org`) di server dengan pengayaan `ocaid`, penyaringan anti-tiruan/anti-artikel, preferensi bahasa edisi, dan verifikasi `HEAD` URL sampul (0 token AI).
+### 2. Kompresi Konteks & Pengaman Ekstraksi Tautan
+- Pemangkasan input di klien (`src/lib/api.ts`) dan server (`compactText`, `headTailExcerpt`, `selectRelevantZettelkastenContext` — maks 6 catatan, 6 konsep, 5 fragmen, 8 relasi) menjaga konsumsi token tetap efisien.
+- `/api/ai/url-metadata` menerapkan validasi skema HTTP/HTTPS, resolusi DNS anti-IP privat/loopback/link-local (anti-SSRF), batas baca 512 KB, maksimal 3 redirect, dan timeout 5 detik.
 
 ### 3. Pembatasan Frekuensi (Rate Limiting)
-- **API Limiter Umum** (`/api/*`): Membatasi setiap alamat IP pengguna maksimal 100 panggilan dalam jendela waktu 15 menit.
-- **AI Limiter Khusus** (`/api/ai/*`): Membatasi panggilan AI maksimal 30 permintaan per IP per menit untuk mencegah kelebihan beban pada kuota API.
+- **API Limiter Umum (`/api/*`)**: Maksimal 100 panggilan per IP dalam jendela 15 menit (berbasis `app.set('trust proxy', 1)`).
+- **AI Limiter Khusus (`/api/ai/*`)**: Maksimal 30 panggilan per IP per menit.
 
 ### 4. Bounded LRU Caching Engine (TTL 2 Jam, Maks 500 Entri)
-Server menggunakan cache LRU terbatas (`BoundedAICache`) dengan masa aktif **2 jam** dan kapasitas maksimal **500 entri**.
-- Setiap permintaan AI menghasilkan kunci hash SHA-256 dari endpoint dan payload yang telah dinormalisasi (termasuk hash konteks terkompresi pada Zettelkasten).
-- Permintaan identik yang masuk kembali sebelum TTL berakhir langsung dilayani dari memori tanpa memanggil Google Gemini API.
+Cache LRU dalam memori (`BoundedAICache`) berkapasitas maksimal **500 entri** dan TTL **2 jam** menggunakan hash SHA-256 dari endpoint serta payload yang dinormalisasi (`book-info-v6`, `book-info-web-v1`, dll.), melayani permintaan berulang langsung tanpa memanggil Gemini maupun API katalog eksternal.
 
 ### 5. Pembersihan JSON Kokoh (Robust JSON Parsing)
-Respons model divalidasi dengan `responseSchema` dan dibersihkan otomatis melalui `cleanAndParseJson` (serta `repairTruncatedJson`) untuk menjamin struktur JSON valid sebelum dikirim ke klien.
+Seluruh output AI terstruktur divalidasi dengan `responseSchema` dan dipulihkan otomatis lewat `cleanAndParseJson` serta `repairTruncatedJson` sebelum dikirim ke peramban.

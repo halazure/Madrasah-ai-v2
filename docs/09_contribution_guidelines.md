@@ -1,68 +1,69 @@
 # 🤝 09. Panduan Kontribusi Pengembang (Contribution Guidelines)
 
-Kami menyambut baik kontribusi dari komunitas pengembang, desainer, akademisi, dan pengguna untuk bersama-sama menjadikan **Madrasah — Personal Knowledge Operating System** sebagai sistem operasi pengetahuan terbaik.
+Kami menyambut baik kontribusi pengembang, desainer, akademisi, dan pengguna untuk bersama-sama menjaga kualitas **Madrasah — Personal Knowledge Operating System**.
 
 ---
 
 ## 9.1 Siklus Kontribusi Kode (Developer Workflow)
 
-Untuk menjaga kualitas dan keandalan sistem operasi pengetahuan ini, setiap kontribusi kode wajib mengikuti alur kerja terstruktur berikut:
+Setiap kontribusi kode wajib mengikuti alur kerja terstruktur berikut:
 
 ```
-[Fork Repositori] ---> [Buat Branch Fitur] ---> [Tulis Kode & Lakukan Tes]
-                                                          |
-                                                          v
-[Kirim Pull Request] <-- [Jalankan Linter & Build] <-- [Komit Perubahan]
+[Fork Repositori] ---> [Buat Branch Fitur] ---> [Tulis Kode & Unit Test]
+                                                           |
+                                                           v
+[Kirim Pull Request] <-- [Linter, Test & Build] <-- [Komit Perubahan]
 ```
 
-1. **Fork & Clone**: Lakukan fork terhadap repositori resmi Madrasah ke akun pribadi Anda, lalu unduh sumber kode tersebut ke mesin lokal Anda.
-2. **Buat Cabang Kerja (Branching)**: Jangan pernah menulis kode langsung di cabang `main`. Buat cabang baru dari cabang `main` dengan format nama yang deskriptif:
-   - Untuk fitur baru: `feature/nama-fitur` (contoh: `feature/export-to-pdf`)
-   - Untuk perbaikan bug: `bugfix/deskripsi-error` (contoh: `bugfix/hijri-clock-timezone`)
-   - Untuk dokumentasi: `docs/nama-dokumen`
-3. **Patuhi Aturan Desain**: Selalu rujuk berkas `AGENTS.md` dan `docs/02_design_and_ux.md` sebelum mendesain komponen baru. Pastikan komponen baru mengimplementasikan prinsip monokrom hitam-putih dan menggunakan set ikon `@lucide-react`.
-4. **Verifikasi Mandiri**: Sebelum melakukan komit, Anda wajib menjalankan verifikasi linter lokal dan pembangunan produksi untuk mendeteksi kesalahan kompilasi sedini mungkin (lihat Bagian 9.3).
-5. **Kirim Pull Request (PR)**: Setelah kode Anda terdorong ke repositori fork Anda, ajukan Pull Request ke cabang `main` repositori resmi dengan menuliskan deskripsi perubahan yang jelas dan komprehensif.
+1. **Fork & Clone**: Lakukan fork terhadap repositori Madrasah ke akun pribadi Anda, lalu clone ke lingkungan lokal.
+2. **Buat Cabang Kerja (Branching)**: Jangan menulis kode langsung di cabang `main`. Gunakan prefiks yang jelas:
+   - Fitur baru: `feature/nama-fitur`
+   - Perbaikan bug: `bugfix/deskripsi-error`
+   - Pembaruan dokumen: `docs/nama-dokumen`
+3. **Patuhi Aturan Desain**: Rujuk `AGENTS.md` dan `docs/02_design_and_ux.md` sebelum membuat atau mengubah komponen. Pastikan seluruh UI mengikuti palet monokrom slate, tipografi baku (`Plus Jakarta Sans` untuk judul, `Inter` untuk teks layar, `JetBrains Mono` untuk metadata/angka), lengkungan `rounded-2xl`/`rounded-xl`, target sentuh `>= 44px`, dan set ikon tunggal `@lucide-react`.
+4. **Kirim Pull Request (PR)**: Sertakan ringkasan perubahan yang jelas dan pastikan seluruh dokumentasi terkait di `/docs/` ikut diperbarui.
 
 ---
 
 ## 9.2 Konvensi Pesan Komit (Commit Message Conventions)
 
-Kami menerapkan standar pesan komit berbasis **Conventional Commits** untuk memudahkan otomatisasi changelog dan pelacakan riwayat perubahan:
+Gunakan format **Conventional Commits**:
 
-Format dasar: `<tipe>(<lingkup-opsional>): <deskripsi pendek dalam bahasa Indonesia>`
+`<tipe>(<lingkup-opsional>): <deskripsi pendek dalam bahasa Indonesia>`
 
-### Daftar Tipe Komit yang Diizinkan:
-- **`feat`**: Penambahan fitur baru ke dalam sistem (contoh: `feat(review): tambah AI flashcard generator`).
-- **`fix`**: Perbaikan kesalahan atau bug (contoh: `fix(graph): perbaiki drawer detail tidak muncul di mobile`).
-- **`docs`**: Perubahan atau penulisan ulang dokumen (contoh: `docs: overhaul dokumentasi resmi proyek`).
-- **`style`**: Penyesuaian gaya visual, format kode, atau merapikan spasi tanpa mengubah logika kode fungsional (contoh: `style: ubah semua button rounded ke rounded-xl`).
-- **`refactor`**: Restrukturisasi kode demi efisiensi tanpa mengubah fungsionalitas atau memperbaiki bug (contoh: `refactor(store): optimasi pencarian di notesStore`).
-- **`chore`**: Pemeliharaan rutin paket dependensi, konfigurasi pembangun, atau berkas pendukung (contoh: `chore: perbarui versi esbuild di package.json`).
+Daftar tipe yang diizinkan:
+- **`feat`**: Penambahan fitur baru (`feat(library): tambah ekstraktor metadata DOI`).
+- **`fix`**: Perbaikan bug (`fix(nav): rapikan tata letak header drawer mobile`).
+- **`docs`**: Pembaruan dokumentasi (`docs: sinkronkan dokumentasi API dan modul v1.2.5`).
+- **`style`**: Penyesuaian gaya visual tanpa mengubah logika (`style: seragamkan radius input ke rounded-xl`).
+- **`refactor`**: Restrukturisasi kode demi efektivitas (`refactor(catalog): satukan logika fallback pencarian`).
+- **`chore`**: Pemeliharaan dependensi atau skrip build (`chore: perbarui konfigurasi esbuild`).
 
 ---
 
 ## 9.3 Standar Kualitas & Pemeriksaan Mandiri
 
-Sebelum mengajukan Pull Request, kontributor wajib memastikan bahwa kode yang diajukan memenuhi tiga kriteria kualitas utama berikut:
+Sebelum mengajukan Pull Request, pastikan kontribusi Anda lolos pemeriksaan berikut:
 
-### 1. Kepatuhan TypeScript (Zero Linter Warnings)
-Jalankan linter TypeScript di lingkungan lokal Anda menggunakan perintah:
+### 1. Kepatuhan TypeScript (Zero Type Errors)
 ```bash
 npm run lint
 ```
-Perintah ini memicu pengecekan tipe statis (`tsc --noEmit`). Kode Anda harus lulus **100% tanpa ada pesan peringatan atau kesalahan kompilasi tipe data**.
+Menjalankan `tsc --noEmit` secara penuh dan harus selesai tanpa kesalahan tipe maupun variabel/impor menggantung.
 
-### 2. Keberhasilan Bundling Produksi
-Pastikan proses pengemasan aset frontend dan pembundelan server backend berjalan lancar dengan perintah:
+### 2. Pengujian Unit Logika Murni (`node:test` via `tsx`)
+```bash
+npx tsx --test src/utils/*.test.ts
+```
+Setiap perubahan pada utilitas murni (misalnya pemeringkatan katalog, ketahanan suara, migrasi V2, maupun persistensi pustaka) harus mempertahankan kelulusan seluruh uji unit atau menambahkan kasus uji baru yang relevan.
+
+### 3. Keberhasilan Bundling Produksi
 ```bash
 npm run build
 ```
-Proses build harus selesai dengan sukses dan menghasilkan aset terkompresi di folder `/dist`.
+Memastikan aset Vite SPA dan bundel server `dist/server.cjs` terbangun bersih tanpa error.
 
-### 3. Kebersihan Kode & Ergonomi Mobile (Clean Code & Mobile First)
-- **Aksesibilitas Mobile**: Uji setiap komponen baru pada resolusi viewport mobile (360px–420px). Pastikan target sentuh minimal 44px dan bilah tab menggunakan scrolling horisontal dengan utilitas `no-scrollbar`.
-- **Hapus Console Logs**: Pastikan tidak ada sisa `console.log` pengembangan yang tertinggal di dalam komponen produksi.
-- **Modularitas**: Hindari menulis seluruh logika di dalam satu berkas besar (seperti menumpuk semua kode di `App.tsx`). Pisahkan sub-komponen ke dalam berkas-berkas mandiri di dalam direktori `src/components/` atau `src/modules/` masing-masing.
-- **Optimasi Impor**: Susun baris impor di bagian atas berkas secara rapi (impor pustaka eksternal diletakkan terlebih dahulu, diikuti impor modul internal proyek).
-- **Pemeliharaan Dokumentasi (Documentation Hygiene)**: Setiap kali menambahkan modul atau memodifikasi rute API, perbarui berkas terkait di `/docs/` sebagai sumber kebenaran tunggal (*Single Source of Truth*).
+### 4. Kebersihan Kode, State & Ergonomi Mobile
+- **Aksesibilitas Mobile**: Uji tampilan pada viewport sempit (`360px`–`420px`) serta desktop; pastikan tidak ada overflow horisontal (`scrollWidth <= clientWidth`), target sentuh minimal `44px`, dan dialog modal tidak tertutup oleh `MobileNav`.
+- **Registri Penyimpanan Lokal**: Bila menambah atau mengubah Zustand store yang dipersistensikan di IndexedDB, pastikan store terdaftar di `src/store/indexedDbStorage.ts` agar tercakup dalam diagnostik, ekspor JSON terpadu, impor, dan reset data.
+- **Modularitas & Documentation Hygiene**: Hindari pengulangan logika komponen, jaga file tetap terpisah rapi di `src/components/`, `src/utils/`, atau `src/modules/`, dan perbarui `/docs/` setiap kali ada perubahan fungsional atau endpoint API.

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { Sparkles, FileText, BookOpen, Layers, Folder as FolderIcon, Tag as TagIcon, Check, Zap } from "lucide-react"
 import { Button } from "../../../components/ui/Button"
+import { VoiceInputButton } from "../../../components/ui/VoiceInputButton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../components/ui/Dialog"
 import { NoteType, Folder, Tag } from "../../../types"
 import { cn } from "../../../utils/cn"
@@ -192,11 +193,19 @@ export function AddNoteDialog({
 
           {/* Main Unified Markdown Canvas */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-gray-500">
-              <label className="font-medium text-gray-700">Isi Catatan & Pemikiran</label>
-              <span className="text-[11px] font-mono text-gray-400">
-                Mendukung Markdown, &gt; kutipan, &amp; [[WikiLinks]]
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+              <div>
+                <label className="font-medium text-gray-700 block">Isi Catatan &amp; Pemikiran</label>
+                <span className="text-[11px] font-mono text-gray-400">
+                  Mendukung Markdown, &gt; kutipan, &amp; [[WikiLinks]]
+                </span>
+              </div>
+              <VoiceInputButton
+                targetRef={contentInputRef}
+                value={content}
+                onValueChange={setContent}
+                label="Dikte Catatan"
+              />
             </div>
             <textarea
               ref={contentInputRef}
@@ -265,7 +274,7 @@ export function AddNoteDialog({
                   <select
                     value={selectedFolder || ""}
                     onChange={(e) => setSelectedFolder(e.target.value || null)}
-                    className="flex h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-900"
+                    className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-white px-3 py-1 text-sm md:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-900"
                   >
                     <option value="">Tanpa Folder (Root)</option>
                     {folders.map(f => (
@@ -282,7 +291,7 @@ export function AddNoteDialog({
                     value={tagInput}
                     onChange={(e) => setTagInput(e.target.value)}
                     type="text"
-                    className="flex h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-900"
+                    className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-white px-3 py-1 text-sm md:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-900"
                     placeholder="tag1, tag2..."
                   />
                 </div>
@@ -305,7 +314,7 @@ export function AddNoteDialog({
                         key={tag}
                         onClick={() => toggleTag(tag)}
                         className={cn(
-                          "px-2 py-0.5 text-xs font-medium rounded-md transition-colors border cursor-pointer flex items-center gap-1",
+                          "min-h-[44px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-xl transition-colors border cursor-pointer flex items-center gap-1",
                           isSelected
                             ? "bg-gray-900 border-gray-900 text-white"
                             : "bg-white border-gray-200 text-gray-700 hover:border-gray-300"

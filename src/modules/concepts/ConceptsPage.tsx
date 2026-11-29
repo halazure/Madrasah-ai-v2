@@ -554,14 +554,14 @@ export function ConceptsPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="bg-gray-50 text-gray-900 p-3 rounded-lg text-sm flex items-center justify-between">
-                  <span>Berhasil membuat {generatedCards.length} kartu flash.</span>
-                  <Button variant="ghost" size="sm" onClick={() => setGeneratedCards([])} className="h-7 px-2 text-gray-800 hover:bg-gray-100">Buat Ulang</Button>
+                <div className="bg-gray-50 text-gray-900 p-3 rounded-xl text-sm flex items-center justify-between gap-2">
+                  <span>Berhasil membuat <span className="font-mono tabular-nums font-semibold">{generatedCards.length}</span> kartu flash.</span>
+                  <Button variant="ghost" size="sm" onClick={() => setGeneratedCards([])} className="px-3 text-gray-800 hover:bg-gray-100 shrink-0">Buat Ulang</Button>
                 </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-2 border border-gray-100 rounded-lg p-2 bg-gray-50/50">
+                <div className="max-h-60 overflow-y-auto space-y-2 border border-gray-100 rounded-xl p-2 bg-gray-50/50">
                   {generatedCards.map((card, i) => (
-                    <div key={i} className="bg-white p-3 rounded-md border border-gray-200 shadow-sm text-sm space-y-2">
+                    <div key={i} className="bg-white p-3 rounded-xl border border-gray-200 shadow-sm text-sm space-y-2">
                       <p><span className="font-semibold text-gray-700">Q:</span> {card.front}</p>
                       <p className="text-gray-600"><span className="font-semibold text-gray-700">A:</span> {card.back}</p>
                     </div>

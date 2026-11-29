@@ -261,7 +261,7 @@ export function ImportCurriculumModal({ isOpen, onClose }: ImportCurriculumModal
               variant="outline"
               size="sm"
               onClick={() => fileInputRef.current?.click()}
-              className="h-8 gap-1.5 text-xs text-gray-700 border-gray-200 hover:bg-gray-50"
+              className="gap-1.5 text-xs text-gray-700 border-gray-200 hover:bg-gray-50"
             >
               <Upload className="w-3.5 h-3.5" />
               Pilih Berkas .json
@@ -284,8 +284,8 @@ export function ImportCurriculumModal({ isOpen, onClose }: ImportCurriculumModal
           />
 
           {parseError && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div className="p-3 bg-gray-100 border border-gray-300 text-gray-900 font-medium text-xs rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-gray-900" />
               <span>{parseError}</span>
             </div>
           )}

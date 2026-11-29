@@ -1,6 +1,8 @@
+import { useRef } from "react"
 import { MarkdownRenderer } from "../../../components/ui/MarkdownRenderer"
 import { Sparkles, Brain } from "lucide-react"
 import { Button } from "../../../components/ui/Button"
+import { VoiceInputButton } from "../../../components/ui/VoiceInputButton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/Dialog"
 
 interface AIAssistantDialogProps {
@@ -22,6 +24,7 @@ export function AIAssistantDialog({
   isLoading,
   handleAskAssistant
 }: AIAssistantDialogProps) {
+  const promptInputRef = useRef<HTMLInputElement>(null)
   return (
     <Dialog open={isAssistantOpen} onOpenChange={setIsAssistantOpen} maxWidthClass="max-w-2xl">
       <DialogHeader>
@@ -57,16 +60,25 @@ export function AIAssistantDialog({
           )}
         </div>
 
-        <form onSubmit={handleAskAssistant} className="flex gap-3">
+        <form onSubmit={handleAskAssistant} className="flex items-center gap-2">
           <input
+            ref={promptInputRef}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             type="text"
-            className="flex-1 h-11 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:border-transparent"
+            className="flex-1 min-w-0 h-11 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:border-transparent"
             placeholder="Contoh: Apa hubungan catatan A dan B?"
             required
           />
-          <Button type="submit" disabled={isLoading || !prompt.trim()} className="h-11 px-6 bg-gray-900 hover:bg-gray-800 rounded-xl">
+          <VoiceInputButton
+            targetRef={promptInputRef}
+            value={prompt}
+            onValueChange={setPrompt}
+            variant="compact"
+            statusPlacement="popover"
+            label="Tanya lewat suara"
+          />
+          <Button type="submit" disabled={isLoading || !prompt.trim()} className="h-11 px-4 sm:px-6 bg-gray-900 hover:bg-gray-800 rounded-xl shrink-0">
             {isLoading ? 'Berpikir...' : 'Tanya AI'}
           </Button>
         </form>

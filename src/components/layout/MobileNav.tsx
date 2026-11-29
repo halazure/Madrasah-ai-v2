@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
-import { LayoutDashboard, Library, PenTool, Map, Briefcase, FileText, Network, Menu, X, Brain, BarChart2, Settings, Command, Zap, BrainCircuit, Clock, Keyboard, LogOut, Info } from "lucide-react"
+import { LayoutDashboard, Library, PenTool, Map, Briefcase, FileText, Network, Menu, X, Brain, BarChart2, Settings, Command, Zap, BrainCircuit, Clock, Keyboard, LogOut, Info, Mic } from "lucide-react"
 import { cn } from "../../utils/cn"
 import { useUIStore } from "../../store/uiStore"
 import { useAuthStore } from "../../store/authStore"
@@ -97,49 +97,67 @@ export function MobileNav() {
         <div className="md:hidden fixed inset-0 z-[60] bg-gray-50/98 backdrop-blur-xl pt-4 pb-24 px-4 overflow-y-auto animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="max-w-md mx-auto space-y-5">
             {/* Header */}
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-gray-900 rounded-xl flex items-center justify-center shadow-sm">
-                  <span className="text-white font-bold text-lg font-display">M</span>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-bold text-gray-900 tracking-tight font-display">Madrasah</h2>
-                    <GlobalSyncBadge compact />
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-10 h-10 bg-gray-900 rounded-xl flex items-center justify-center shadow-sm shrink-0">
+                    <span className="text-white font-bold text-base font-display">M</span>
                   </div>
-                  <p className="text-xs text-gray-500 truncate max-w-[160px]">{workspaceName}</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-bold text-gray-900 tracking-tight font-display whitespace-nowrap">Madrasah</h2>
+                      <GlobalSyncBadge compact />
+                    </div>
+                    <p className="text-xs text-gray-500 truncate mt-0.5">{workspaceName}</p>
+                  </div>
                 </div>
-              </div>
-              
-              <div className="flex items-center gap-2">
-                <button 
-                  onClick={() => {
-                    setMenuOpen(false)
-                    setQuickAddOpen(true)
-                  }} 
-                  className="w-10 h-10 min-h-[44px] min-w-[44px] flex items-center justify-center bg-gray-900 text-white rounded-xl shadow-xs active:scale-95 transition-transform"
-                  title="Tangkapan Kilat"
-                  aria-label="Tangkapan Kilat"
-                >
-                  <Zap className="w-4 h-4 fill-currentColor" />
-                </button>
-                <button 
-                  onClick={() => {
-                    setMenuOpen(false)
-                    setSearchOpen(true)
-                  }} 
-                  className="w-10 h-10 min-h-[44px] min-w-[44px] flex items-center justify-center bg-white border border-gray-200 rounded-xl text-gray-700 shadow-xs active:scale-95 transition-transform"
-                  title="Pencarian Cepat (Command Palette)"
-                  aria-label="Pencarian Cepat"
-                >
-                  <Command className="w-4 h-4" />
-                </button>
+
                 <button
+                  type="button"
                   onClick={() => setMenuOpen(false)}
-                  className="w-10 h-10 min-h-[44px] min-w-[44px] flex items-center justify-center bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl transition-colors"
+                  className="w-11 h-11 flex items-center justify-center bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-xl transition-colors shrink-0 shadow-2xs"
                   aria-label="Tutup Menu"
                 >
                   <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setQuickAddOpen(true, true)
+                  }}
+                  className="min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 shadow-2xs active:scale-95 transition-transform whitespace-nowrap"
+                  aria-label="Tangkapan Suara Cepat"
+                >
+                  <Mic className="w-4 h-4 shrink-0" />
+                  <span>Dikte</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setQuickAddOpen(true)
+                  }}
+                  className="min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 bg-gray-900 text-white rounded-xl text-xs font-semibold shadow-2xs active:scale-95 transition-transform whitespace-nowrap"
+                  aria-label="Tangkapan Kilat"
+                >
+                  <Zap className="w-4 h-4 fill-current shrink-0" />
+                  <span>Kilat</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setSearchOpen(true)
+                  }}
+                  className="min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs active:scale-95 transition-transform whitespace-nowrap"
+                  aria-label="Pencarian Cepat"
+                >
+                  <Command className="w-4 h-4 shrink-0" />
+                  <span>Cari</span>
                 </button>
               </div>
             </div>
@@ -148,7 +166,7 @@ export function MobileNav() {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
               <div className="px-4 py-3 bg-gray-50/75 border-b border-gray-100 flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Semua Modul</span>
-                <span className="text-xs text-gray-400 font-mono">{workspaceItems.length} modul</span>
+                <span className="text-xs text-gray-400 font-mono tabular-nums">{workspaceItems.length} modul</span>
               </div>
               <div className="divide-y divide-gray-50">
                 {workspaceItems.map((item) => (

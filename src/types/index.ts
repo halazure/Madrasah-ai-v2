@@ -22,12 +22,16 @@ export interface Category extends SyncMetadata {
 
 export type BookStatus = 'wishlist' | 'owned' | 'reading' | 'finished' | 'summarized' | 'connected' | 'applied' | 'published';
 
+export type MaterialType = 'book' | 'kitab' | 'article' | 'module';
+
 export interface Book extends SyncMetadata {
   id: UUID;
   title: string;
   authorId: UUID | null;
   categoryId: UUID | null;
+  materialType?: MaterialType;
   isbn?: string;
+  sourceUrl?: string;
   status: BookStatus;
   progress: number;
   totalPages?: number;
@@ -49,6 +53,20 @@ export interface ReadingLog extends SyncMetadata {
 
 export type EditionLanguagePreference = 'all' | 'id' | 'original';
 
+export type BookCatalogSource =
+  | 'Open Library'
+  | 'Digital Archive'
+  | 'Google Books'
+  | 'Crossref'
+  | 'OpenAlex'
+  | 'Wikidata'
+  | 'Web Search (AI)';
+
+export interface GroundingSourceLink {
+  title?: string;
+  uri: string;
+}
+
 export interface BookCandidate {
   id: string;
   title: string;
@@ -59,7 +77,10 @@ export interface BookCandidate {
   publisher?: string;
   publishedYear?: string;
   language?: string;
-  source: 'Open Library' | 'Digital Archive' | 'Google Books';
+  source: BookCatalogSource;
+  sourceUrl?: string;
+  suggestedMaterialType?: MaterialType;
+  groundingSources?: GroundingSourceLink[];
   isEstimated: boolean;
   matchScore?: number;
 }
@@ -72,6 +93,16 @@ export interface BookInfoResponse {
   isbn?: string;
   title?: string;
   candidates?: BookCandidate[];
+}
+
+export interface UrlMetadataResponse {
+  title: string;
+  authorName?: string;
+  publishedYear?: string;
+  sourceUrl: string;
+  coverUrl?: string;
+  totalPages?: number;
+  suggestedMaterialType: MaterialType;
 }
 
 export type NoteType = 'fleeting' | 'literature' | 'permanent' | 'knowledge' | 'project' | 'writing' | 'personal' | 'research';

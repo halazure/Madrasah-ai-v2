@@ -347,7 +347,7 @@ export function ProjectDetailPage() {
                              <select
                                value={task.status}
                                onChange={(e) => updateTaskStatus(task.id, e.target.value as TaskStatus)}
-                               className={cn("text-xs font-medium px-2.5 h-10 sm:h-8 rounded-xl border border-gray-200 bg-white outline-none cursor-pointer", task.status === 'done' ? 'text-gray-500' : 'text-gray-800')}
+                               className={cn("text-xs font-medium px-2.5 h-11 sm:h-8 rounded-xl border border-gray-200 bg-white outline-none cursor-pointer", task.status === 'done' ? 'text-gray-500' : 'text-gray-800')}
                              >
                                <option value="todo">Akan Dikerjakan</option>
                                <option value="in-progress">Dikerjakan</option>
@@ -358,7 +358,7 @@ export function ProjectDetailPage() {
                                type="button"
                                onClick={() => startEditingTask(task)}
                                aria-label="Edit nama tugas"
-                               className="min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors"
+                               className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors"
                              >
                                <Edit2 className="w-4 h-4" />
                              </button>
@@ -366,7 +366,7 @@ export function ProjectDetailPage() {
                                type="button"
                                onClick={() => setTaskToDelete({ id: task.id, title: task.title })}
                                aria-label="Hapus tugas"
-                               className="min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors"
+                               className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors"
                              >
                                <Trash2 className="w-4 h-4" />
                              </button>

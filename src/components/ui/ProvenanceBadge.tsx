@@ -44,7 +44,7 @@ export function ProvenanceBadge({ relation, className = "" }: ProvenanceBadgePro
     <button
       type="button"
       onClick={handleConfirm}
-      className={`inline-flex items-center min-h-[36px] sm:min-h-0 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-lg text-[11px] font-mono font-medium tabular-nums bg-gray-100 border border-gray-200 text-gray-800 cursor-pointer hover:bg-gray-200 transition-colors ${className}`}
+      className={`inline-flex items-center min-h-[44px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-0.5 rounded-xl sm:rounded-lg text-[11px] font-mono font-medium tabular-nums bg-gray-100 border border-gray-200 text-gray-800 cursor-pointer hover:bg-gray-200 transition-colors ${className}`}
       title="Ketuk satu kali untuk mengonfirmasi relasi AI ini"
     >
       AI · perlu verifikasi{confidencePct !== null ? ` · ${confidencePct}%` : ''}

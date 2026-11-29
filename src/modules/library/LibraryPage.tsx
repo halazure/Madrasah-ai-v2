@@ -1,20 +1,23 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
-  ArrowUpRight,
   Book,
   BookOpen,
   Bookmark,
   CheckCircle2,
   Flame,
-  FolderPlus,
   PenTool,
   Plus,
   Search,
   X,
 } from "lucide-react";
-import { BookMetadataFields } from "../../components/library/BookMetadataFields";
+import {
+  MaterialFormBody,
+  createInitialMaterialFormValues,
+  type CoverLoadStatus,
+  type MaterialEntryMode,
+  type MaterialFormValues,
+} from "../../components/library/MaterialFormBody";
 import { Button } from "../../components/ui/Button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -23,33 +26,28 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { useLibraryStore } from "../../store/libraryStore";
 import { useToastStore } from "../../store/toastStore";
 import { BookStatus } from "../../types";
-import { findDuplicateBook, resolveInitialBookProgress } from "../../utils/bookMetadata";
+import {
+  findDuplicateBook,
+  getMaterialTypeLabel,
+  resolveInitialBookProgress,
+  resolveMaterialCoverForSave,
+  validateMaterialForm,
+  type MaterialFormValidationErrors,
+} from "../../utils/bookMetadata";
 import { cn } from "../../utils/cn";
-
-const ADD_STATUS_OPTIONS: Array<{ value: BookStatus; label: string }> = [
-  { value: "wishlist", label: "Daftar Ingin" },
-  { value: "owned", label: "Dimiliki" },
-  { value: "reading", label: "Sedang Dibaca" },
-  { value: "finished", label: "Selesai" },
-  { value: "summarized", label: "Dirangkum" },
-];
+import { resolveAuthorId, resolveCategoryId } from "../../utils/libraryPersistence";
 
 export function LibraryPage() {
   const navigate = useNavigate();
   const addToast = useToastStore((state) => state.addToast);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [authorName, setAuthorName] = useState("");
-  const [isbn, setIsbn] = useState("");
-  const [totalPages, setTotalPages] = useState("");
-  const [coverUrl, setCoverUrl] = useState("");
-  const [isEstimatedPages, setIsEstimatedPages] = useState(false);
-  const [status, setStatus] = useState<BookStatus>("owned");
-  const [initialProgress, setInitialProgress] = useState("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
-  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
+  const [entryMode, setEntryMode] = useState<MaterialEntryMode>("catalog");
+  const [formValues, setFormValues] = useState<MaterialFormValues>(() =>
+    createInitialMaterialFormValues()
+  );
+  const [formErrors, setFormErrors] = useState<MaterialFormValidationErrors>({});
+  const [coverStatus, setCoverStatus] = useState<CoverLoadStatus>("idle");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<BookStatus | "all">("all");
@@ -62,77 +60,107 @@ export function LibraryPage() {
   const addCategory = useLibraryStore((state) => state.addCategory);
   const addReadingLog = useLibraryStore((state) => state.addReadingLog);
 
-  const authorNamesList = useMemo(() => authors.map((a) => a.name), [authors]);
-
   const duplicateBook = useMemo(() => {
     if (!isAddOpen) return null;
-    return findDuplicateBook(books, authors, { title, authorName, isbn });
-  }, [isAddOpen, books, authors, title, authorName, isbn]);
+    return findDuplicateBook(books, authors, {
+      title: formValues.title,
+      authorName: formValues.authorName,
+      isbn: formValues.isbn,
+    });
+  }, [isAddOpen, books, authors, formValues.title, formValues.authorName, formValues.isbn]);
 
   const resetAddForm = () => {
-    setTitle("");
-    setAuthorName("");
-    setIsbn("");
-    setTotalPages("");
-    setCoverUrl("");
-    setIsEstimatedPages(false);
-    setStatus("owned");
-    setInitialProgress("");
-    setSelectedCategoryId("");
-    setIsCreatingCategory(false);
-    setNewCategoryName("");
+    setEntryMode("catalog");
+    setFormValues(createInitialMaterialFormValues());
+    setFormErrors({});
+    setCoverStatus("idle");
+  };
+
+  const handleClearError = (field: keyof MaterialFormValidationErrors) => {
+    setFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
   const handleQuickCreateCategory = () => {
-    const trimmed = newCategoryName.trim();
+    const trimmed = formValues.newCategoryName.trim();
     if (!trimmed) return;
     const existing = categories.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
-    if (existing) {
-      setSelectedCategoryId(existing.id);
-    } else {
-      const id = addCategory(trimmed);
-      setSelectedCategoryId(id);
-    }
-    setNewCategoryName("");
-    setIsCreatingCategory(false);
+    const resolvedId = existing ? existing.id : addCategory(trimmed);
+    setFormValues((prev) => ({
+      ...prev,
+      selectedCategoryId: resolvedId,
+      isCreatingCategory: false,
+      newCategoryName: "",
+    }));
   };
 
   const saveMaterial = (openAfterSave: boolean) => {
-    if (!title.trim()) return;
-
-    let authorId: string | null = null;
-    if (authorName.trim()) {
-      const existingAuthor = authors.find(
-        (a) => a.name.toLowerCase() === authorName.trim().toLowerCase()
-      );
-      authorId = existingAuthor ? existingAuthor.id : addAuthor(authorName.trim());
-    }
-
-    let resolvedCategoryId: string | null = selectedCategoryId || null;
-    if (isCreatingCategory && newCategoryName.trim()) {
-      const existingCat = categories.find(
-        (c) => c.name.toLowerCase() === newCategoryName.trim().toLowerCase()
-      );
-      resolvedCategoryId = existingCat ? existingCat.id : addCategory(newCategoryName.trim());
-    }
-
-    const parsedPages = totalPages ? parseInt(totalPages, 10) : NaN;
-    const validTotalPages = !isNaN(parsedPages) && parsedPages > 0 ? parsedPages : undefined;
-    const computedProgress = resolveInitialBookProgress(status, initialProgress, validTotalPages);
-
-    const createdBookId = addBook({
-      title: title.trim(),
-      authorId,
-      categoryId: resolvedCategoryId,
-      isbn: isbn.trim() || undefined,
-      status,
-      progress: computedProgress,
-      totalPages: validTotalPages,
-      coverImage: coverUrl.trim() || undefined,
-      isEstimatedPages: validTotalPages && isEstimatedPages ? true : undefined,
+    const validation = validateMaterialForm({
+      title: formValues.title,
+      totalPages: formValues.totalPages,
+      status: formValues.status,
+      initialProgress: formValues.initialProgress,
+      sourceUrl: formValues.sourceUrl,
     });
 
-    if (computedProgress > 0 && status === "reading") {
+    if (!validation.valid) {
+      setFormErrors(validation.errors);
+      if (entryMode !== "manual") {
+        setEntryMode("manual");
+      }
+      requestAnimationFrame(() => {
+        const firstInvalid = document.querySelector<HTMLElement>(
+          '[role="dialog"] [aria-invalid="true"]'
+        );
+        firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+        firstInvalid?.focus({ preventScroll: true });
+      });
+      return;
+    }
+
+    const authorId = resolveAuthorId(formValues.authorName, authors, addAuthor);
+    const resolvedCategoryId = resolveCategoryId(
+      {
+        selectedCategoryId: formValues.selectedCategoryId,
+        isCreatingCategory: formValues.isCreatingCategory,
+        newCategoryName: formValues.newCategoryName,
+      },
+      categories,
+      addCategory
+    );
+
+    const parsedPages = formValues.totalPages.trim()
+      ? parseInt(formValues.totalPages.trim(), 10)
+      : NaN;
+    const validTotalPages = !isNaN(parsedPages) && parsedPages > 0 ? parsedPages : undefined;
+    const computedProgress = resolveInitialBookProgress(
+      formValues.status,
+      formValues.initialProgress,
+      validTotalPages
+    );
+
+    const isBookOrKitab =
+      formValues.materialType === "book" || formValues.materialType === "kitab";
+    const cleanTitle = formValues.title.trim();
+
+    const createdBookId = addBook({
+      title: cleanTitle,
+      authorId,
+      categoryId: resolvedCategoryId,
+      materialType: formValues.materialType,
+      isbn: isBookOrKitab ? formValues.isbn.trim() || undefined : undefined,
+      sourceUrl: !isBookOrKitab ? formValues.sourceUrl.trim() || undefined : undefined,
+      status: formValues.status,
+      progress: computedProgress,
+      totalPages: validTotalPages,
+      coverImage: resolveMaterialCoverForSave(formValues.coverUrl, coverStatus),
+    });
+
+    if (computedProgress > 0 && formValues.status === "reading") {
       addReadingLog({
         bookId: createdBookId,
         date: Date.now(),
@@ -143,7 +171,7 @@ export function LibraryPage() {
       });
     }
 
-    addToast({ type: "success", message: `"${title.trim()}" berhasil ditambahkan ke Pustaka.` });
+    addToast({ type: "success", message: `"${cleanTitle}" berhasil ditambahkan ke Pustaka.` });
     resetAddForm();
     setIsAddOpen(false);
 
@@ -336,6 +364,9 @@ export function LibraryPage() {
                     <MetadataRow
                       items={[
                         getStatusLabel(book.status),
+                        book.materialType && book.materialType !== "book"
+                          ? getMaterialTypeLabel(book.materialType)
+                          : null,
                         categoryName,
                         book.totalPages && book.totalPages > 0 ? `${progressPct}%` : null,
                         book.totalPages && book.totalPages > 0 && book.isEstimatedPages
@@ -372,149 +403,32 @@ export function LibraryPage() {
         <DialogHeader>
           <DialogTitle>Tambah Materi Baru</DialogTitle>
         </DialogHeader>
-        <form className="flex flex-col flex-1 min-h-0 overflow-hidden" onSubmit={handleAddBookSubmit}>
+        <form
+          noValidate
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+          onSubmit={handleAddBookSubmit}
+        >
           <DialogContent className="space-y-4">
-            {duplicateBook && (
-              <div className="p-3 rounded-xl border border-gray-300 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <span className="text-gray-700 flex items-start sm:items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-gray-900 shrink-0 mt-0.5 sm:mt-0" />
-                  <span>
-                    Materi serupa <strong>"{duplicateBook.title}"</strong> sudah ada di Pustaka.
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddOpen(false);
-                    navigate(`/library/${duplicateBook.id}`);
-                  }}
-                  className="text-xs font-semibold text-gray-900 underline hover:no-underline inline-flex items-center gap-1 min-h-[36px] shrink-0 cursor-pointer"
-                >
-                  <span>Buka yang ada</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            <BookMetadataFields
-              title={title}
-              onTitleChange={setTitle}
-              authorName={authorName}
-              onAuthorNameChange={setAuthorName}
-              isbn={isbn}
-              onIsbnChange={setIsbn}
-              totalPages={totalPages}
-              onTotalPagesChange={setTotalPages}
-              coverUrl={coverUrl}
-              onCoverUrlChange={setCoverUrl}
-              isEstimatedPages={isEstimatedPages}
-              onIsEstimatedPagesChange={setIsEstimatedPages}
-              existingAuthorNames={authorNamesList}
-              resetTrigger={isAddOpen}
+            <MaterialFormBody
+              mode="create"
+              entryMode={entryMode}
+              onEntryModeChange={setEntryMode}
+              values={formValues}
+              onChange={setFormValues}
+              errors={formErrors}
+              onClearError={handleClearError}
+              coverStatus={coverStatus}
+              onCoverStatusChange={setCoverStatus}
+              authors={authors}
+              categories={categories}
+              onQuickCreateCategory={handleQuickCreateCategory}
+              duplicateBook={duplicateBook}
+              onOpenExistingBook={(bookId) => {
+                setIsAddOpen(false);
+                navigate(`/library/${bookId}`);
+              }}
+              resetKey={isAddOpen}
             />
-
-            {/* Reading Context Section */}
-            <div className="space-y-4 pt-4 border-t border-gray-100">
-              <div className="space-y-2">
-                <span className="text-sm font-medium text-gray-700 block">Status Bacaan</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ADD_STATUS_OPTIONS.map((opt) => {
-                    const active = status === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setStatus(opt.value)}
-                        aria-pressed={active}
-                        className={cn(
-                          "min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer border",
-                          active
-                            ? "bg-gray-900 text-white border-gray-900 shadow-sm"
-                            : "bg-white text-gray-700 border-gray-200 hover:border-gray-400"
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {status === "reading" && (
-                <div className="space-y-1.5">
-                  <label htmlFor="add-book-initial-progress" className="text-sm font-medium text-gray-700">
-                    Halaman Saat Ini <span className="text-xs font-normal text-gray-400">(Opsional)</span>
-                  </label>
-                  <input
-                    id="add-book-initial-progress"
-                    type="number"
-                    min="0"
-                    max={totalPages && parseInt(totalPages, 10) > 0 ? parseInt(totalPages, 10) : undefined}
-                    value={initialProgress}
-                    onChange={(e) => setInitialProgress(e.target.value)}
-                    placeholder="Contoh: 42"
-                    className="flex h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-mono tabular-nums text-gray-900 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="add-book-category" className="text-sm font-medium text-gray-700">
-                    Kategori <span className="text-xs font-normal text-gray-400">(Opsional)</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatingCategory((prev) => !prev)}
-                    className="text-xs font-medium text-gray-600 hover:text-gray-900 inline-flex items-center gap-1 min-h-[36px] px-1 cursor-pointer"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    <span>{isCreatingCategory ? "Pilih dari daftar" : "Kategori baru"}</span>
-                  </button>
-                </div>
-
-                {isCreatingCategory ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={newCategoryName}
-                      onChange={(e) => setNewCategoryName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleQuickCreateCategory();
-                        }
-                      }}
-                      placeholder="Contoh: Filsafat, Sejarah, Psikologi"
-                      className="flex h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleQuickCreateCategory}
-                      disabled={!newCategoryName.trim()}
-                      className="min-h-[44px] shrink-0"
-                    >
-                      Tambah
-                    </Button>
-                  </div>
-                ) : (
-                  <select
-                    id="add-book-category"
-                    value={selectedCategoryId}
-                    onChange={(e) => setSelectedCategoryId(e.target.value)}
-                    className="flex h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-1 text-sm text-gray-900 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:border-transparent"
-                  >
-                    <option value="">Tanpa Kategori</option>
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            </div>
           </DialogContent>
           <DialogFooter className="sm:justify-between">
             <Button
@@ -534,7 +448,6 @@ export function LibraryPage() {
                 variant="outline"
                 data-action="save"
                 className="w-full sm:w-auto min-h-[44px] bg-white"
-                disabled={!title.trim()}
               >
                 Simpan
               </Button>
@@ -542,7 +455,6 @@ export function LibraryPage() {
                 type="submit"
                 data-action="save-and-open"
                 className="w-full sm:w-auto min-h-[44px] whitespace-nowrap"
-                disabled={!title.trim()}
               >
                 Simpan & Buka
               </Button>

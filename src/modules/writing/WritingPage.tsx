@@ -73,7 +73,7 @@ export function WritingPage() {
           )}
           <h3 className="font-semibold text-gray-900 line-clamp-2 leading-snug font-display">{draft.title}</h3>
         </div>
-        <p className="text-xs text-gray-500 line-clamp-2 flex-1 font-serif mt-1 leading-relaxed">{draft.content || "Mulai menulis..."}</p>
+        <p className="text-xs text-gray-500 line-clamp-2 flex-1 font-sans mt-1 leading-relaxed">{draft.content || "Mulai menulis..."}</p>
         <div className="mt-auto pt-3 border-t border-gray-100">
           <MetadataRow
             items={[
@@ -229,7 +229,7 @@ export function WritingPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 type="text" 
-                className="flex h-11 w-full rounded-md border border-gray-200 bg-transparent px-3 py-1 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950" 
+                className="flex h-11 md:h-9 w-full rounded-xl border border-gray-200 bg-transparent px-3 py-1 text-base md:text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950" 
                 placeholder="Contoh: Filosofi Stoikisme"
                 required
               />
@@ -239,7 +239,7 @@ export function WritingPage() {
               <textarea 
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                className="flex min-h-[120px] w-full rounded-md border border-gray-200 bg-transparent px-3 py-2 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950 resize-none font-serif" 
+                className="flex min-h-[120px] w-full rounded-xl border border-gray-200 bg-transparent px-3 py-2 text-base md:text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950 resize-none font-sans" 
                 placeholder="Hanya ide kasar..."
               />
             </div>
