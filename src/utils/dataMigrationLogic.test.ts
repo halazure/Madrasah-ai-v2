@@ -4,7 +4,9 @@ import {
   computeAiRelationBackfillPlan,
   computeNoteMigrationPlan,
   computeSemanticCoverage,
+  hasValidEmbedding,
 } from './dataMigrationLogic';
+import { EMBEDDING_MODEL_ID } from '../lib/semanticSearch';
 
 test('migrate plan does not skip a note just because it already references a book', () => {
   const plan = computeNoteMigrationPlan(
@@ -112,22 +114,33 @@ test('Ta\'dib backfill resets unconfirmed AI relations but preserves explicit us
 test('semantic coverage flags empty arrays and counts indexed notes & drafts accurately', () => {
   const cov = computeSemanticCoverage(
     [
-      { id: 'n1', embedding: [0.1, 0.2] },
+      { id: 'n1', embedding: [0.1, 0.2], embeddingModel: EMBEDDING_MODEL_ID },
       { id: 'n2', embedding: [] },
       { id: 'n3', embedding: undefined },
+      // Vektor tanpa penanda model (MiniLM pra-migrasi e5) dianggap belum terindeks.
+      { id: 'n4', embedding: [0.1, 0.2] },
+      { id: 'n5', embedding: [0.1, 0.2], embeddingModel: 'Xenova/all-MiniLM-L6-v2' },
     ],
     [
-      { id: 'd1', embedding: [0.3, 0.4] },
+      { id: 'd1', embedding: [0.3, 0.4], embeddingModel: EMBEDDING_MODEL_ID },
       { id: 'd2' },
     ]
   );
 
-  assert.equal(cov.totalNotes, 3);
+  assert.equal(cov.totalNotes, 5);
   assert.equal(cov.indexedNotes, 1);
-  assert.deepEqual(cov.unindexedNoteIds, ['n2', 'n3']);
+  assert.deepEqual(cov.unindexedNoteIds, ['n2', 'n3', 'n4', 'n5']);
   assert.equal(cov.totalDrafts, 2);
   assert.equal(cov.indexedDrafts, 1);
   assert.deepEqual(cov.unindexedDraftIds, ['d2']);
-  assert.equal(cov.totalItems, 5);
+  assert.equal(cov.totalItems, 7);
   assert.equal(cov.indexedItems, 2);
+});
+
+test('hasValidEmbedding menolak vektor model lama atau tanpa penanda model', () => {
+  assert.equal(hasValidEmbedding([0.1, 0.2], EMBEDDING_MODEL_ID), true);
+  assert.equal(hasValidEmbedding([0.1, 0.2]), false);
+  assert.equal(hasValidEmbedding([0.1, 0.2], 'Xenova/all-MiniLM-L6-v2'), false);
+  assert.equal(hasValidEmbedding([], EMBEDDING_MODEL_ID), false);
+  assert.equal(hasValidEmbedding(undefined, EMBEDDING_MODEL_ID), false);
 });

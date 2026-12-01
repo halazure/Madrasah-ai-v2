@@ -257,17 +257,53 @@ export function isPrivateIpAddress(ip: string): boolean {
     return false;
   }
 
-  if (
-    clean === "::" ||
-    clean === "::1" ||
-    clean.startsWith("fe80:") ||
-    clean.startsWith("fc") ||
-    clean.startsWith("fd")
-  ) {
-    return true;
+  // SEC-03: normalisasi IPv6 murni-JS (file ini dipakai juga oleh bundle
+  // klien, jadi tidak boleh mengimpor modul Node seperti `net`). Bentuk
+  // non-kanonik seperti ::ffff:7f00:1 (loopback heksadesimal) sebelumnya lolos.
+  const groups = expandIPv6Groups(clean);
+  if (groups) {
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+    // Unspecified :: dan loopback ::1
+    if (groups.every((g) => g === 0)) return true;
+    if (g7 === 1 && g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true;
+    // Link-local fe80::/10
+    if ((g0 & 0xffc0) === 0xfe80) return true;
+    // Unique-local fc00::/7
+    if ((g0 & 0xfe00) === 0xfc00) return true;
+    // IPv4-mapped ::ffff:0:0/96 — terapkan pemeriksaan IPv4 pada 32 bit akhir.
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+      const a = g6 >> 8;
+      const b = g6 & 0xff;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      return false;
+    }
+    return false;
   }
 
   return false;
+}
+
+/** Kembangkan literal IPv6 (termasuk bentuk terkompresi `::`) menjadi 8 grup 16-bit. */
+function expandIPv6Groups(addr: string): number[] | null {
+  const clean = addr.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!clean || clean.includes(".")) return null;
+  if (!/^[0-9a-f:]+$/.test(clean)) return null;
+  const parts = clean.split("::");
+  if (parts.length > 2) return null;
+  const head = parts[0] ? parts[0].split(":").filter(Boolean) : [];
+  const tail = parts.length === 2 ? (parts[1] ? parts[1].split(":").filter(Boolean) : []) : [];
+  if (parts.length === 1 && head.length !== 8) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0 || (parts.length === 2 && missing < 1)) return null;
+  const groups = [...head, ...Array<string>(missing).fill("0"), ...tail];
+  if (groups.length !== 8) return null;
+  const nums = groups.map((g) => parseInt(g, 16));
+  if (nums.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff)) return null;
+  return nums;
 }
 
 export function isSafeExternalUrl(rawUrl: string): boolean {
