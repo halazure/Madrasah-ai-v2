@@ -51,7 +51,7 @@ Modul perancangan dan pelacakan peta jalan belajar mandiri secara hierarkis (**J
 Modul manajemen literatur untuk **Buku**, **Kitab**, **Artikel**, dan **Modul**.
 - **Formulir Materi Dua-Mode & Ketahanan Katalog (`MaterialFormBody.tsx`)**:
   - **Tab Cari Katalog**: Pencarian paralel ke **Google Books** dari peramban (dengan cache `sessionStorage` 15 menit dan cooldown HTTP `429` 60 detik) serta kaskade 6 sumber bebas-token di server (`/api/ai/book-info`: **Open Library** + fallback *Work*/pemangkasan subjudul, **Digital Archive**, **Crossref**, **OpenAlex**, **Wikidata**, dan Google Books server opsional via `GOOGLE_BOOKS_API_KEY`). Jika hasil tidak ditemukan atau kuota tercapai, pengguna dapat langsung menekan **Gunakan ke Isi Manual** dari panel diagnostik atau memilih opsi *opt-in* **Cari via Web (AI)** (`/api/ai/book-info-web`) berbasis Gemini Search Grounding lengkap dengan sumber rujukan dan penafian Ta'dib.
-  - **Tab Isi Manual**: Dukungan jenis materi (*Buku*, *Kitab*, *Artikel*, *Modul*), tombol **Ambil Info** pada kolom *Tautan / DOI* (`/api/ai/url-metadata`), pelengkap metadata dari ISBN, unggah sampul lokal terkompresi via kanvas HTML5 (`imageCompression.ts`), pemilihan/pembuatan kategori instan (`CategoryPickerField.tsx`), serta deteksi duplikasi materi sebelum disimpan.
+  - **Tab Isi Manual**: Dukungan jenis materi (*Buku*, *Kitab*, *Artikel*, *Modul*), tombol **Ambil Info** pada kolom *Tautan / DOI* (`/api/ai/url-metadata`), pelengkap metadata dari ISBN, unggah sampul lokal terkompresi via kanvas HTML5 (`imageCompression.ts`), pemilihan/pembuatan kategori instan (`CategoryPickerField.tsx`), serta deteksi duplikasi materi sebelum disimpan — penyimpanan dihentikan oleh dialog konfirmasi dengan pilihan **Batal**, **Buka yang Ada**, atau **Simpan sebagai Edisi Berbeda** (ISBN berbeda yang sama-sama valid dianggap edisi berbeda, bukan duplikat; lihat `findDuplicateBook` di `src/utils/bookMetadata.ts`). Kelompok duplikat yang sudah tersimpan hanya ditampilkan sebagai pratinjau non-destruktif di halaman Pustaka (`findAllDuplicateBooks`); penggabungan atau penghapusan memerlukan persetujuan terpisah.
 - **Siklus Pembacaan & Catatan Cepat**: Melacak status baca (*Wishlist*, *Owned*, *Reading*, *Finished*, *Summarized*, *Connected*, *Applied*, *Published*), riwayat log halaman baca (`ReadingLog`), penulisan **Catatan Cepat** tertaut `sourceId`, serta **Ringkasan Literatur AI** (masalah utama, metodologi, kesimpulan).
 
 ---
@@ -91,7 +91,7 @@ Manajemen eksekusi nyata agar pengetahuan berbuah karya terukur.
 - **Auto-Linking**: Pemindaian otomatis judul dan deskripsi proyek untuk menghubungkannya dengan buku, catatan, dan konsep di Graf Pengetahuan.
 
 ### ✍️ Studio Menulis (`WritingPage.tsx` & `WritingDetailPage.tsx`)
-Lingkungan penulisan bebas gangguan dengan alur produksi 6-status (*Idea*, *Outline*, *Draft*, *Editing*, *Review*, *Published*).
+Lingkungan penulisan bebas gangguan dengan alur produksi 6-status (*Idea*, *Outline*, *Draft*, *Editing*, *Review*, *Published*). Tulisan baru — termasuk dari Tangkapan Kilat — sengaja mendarat di tahap *Idea* (kolom IDE); kolom "Draf" adalah tahap ketiga, bukan tahap awal.
 - **Kanban & List View**: Papan Kanban mendukung *snap-scroll* alami di layar mobile.
 - **Contextual Sidebar & WikiLink**: Mendeteksi entitas Otak Kedua secara langsung saat mengetik dan memungkinkan penyisipan `[[WikiLink]]` sekali klik tanpa meninggalkan editor.
 - **Ekspor Literer & Penerbitan**:
@@ -106,7 +106,7 @@ Lingkungan penulisan bebas gangguan dengan alur produksi 6-status (*Idea*, *Outl
 Pusat kendali teknis atas penyimpanan lokal perangkat, indeks vektor AI, migrasi arsitektur, dan integrasi penerbitan:
 - **Penyimpanan Lokal & Ruang Kerja**: Mengubah nama ruang kerja lokal, memantau status driver `IndexedDB` + jumlah total entitas di seluruh 8 store (`GlobalSyncBadge`), melihat kuota penyimpanan peramban, dan mengaktifkan izin **Persistent Storage** (`navigator.storage.persist()`).
 - **Backup Terpadu & Portabilitas Data**:
-  - **Cadangkan Data (JSON)**: Mengekspor seluruh 8 *object store* IndexedDB beserta preferensi lokal ke format `madrasah-backup-YYYY-MM-DD.json` (`madrasah-local-v2`).
+  - **Cadangkan Data (JSON)**: Mengekspor seluruh 8 *object store* IndexedDB beserta preferensi lokal ke format `madrasah-backup-YYYY-MM-DD.json` (`madrasah-local-v2`). Field `summary` pada berkas backup adalah rincian per tipe entitas dengan 8 kunci (`notes`, `books`, `drafts`, `concepts`, `projects`, `paths`, `flashcards`, `relations`) — **bukan** jumlah total; jumlah total entitas adalah penjumlahan nilai-nilainya. Rincian ini tidak menghitung folder, tag, tugas, dek, penulis, kompetensi, dan log baca, sehingga total yang dilaporkan adalah hitungan minimum.
   - **Evakuasi Markdown (ZIP)**: Membundel catatan, tulisan, dan daftar pustaka ke dalam berkas `.zip` terstruktur memakai `JSZip`.
   - **Pulihkan Data (Impor)**: Memvalidasi berkas JSON backup, menampilkan dialog ringkasan jumlah entitas, lalu membersihkan seluruh `ALL_DOMAIN_STORES` dan preferensi lokal sebelum menimpa penyimpanan lokal secara konsisten.
   - **Zona Bahaya**: Penghapusan total terkonfirmasi terhadap seluruh database lokal dan preferensi.
