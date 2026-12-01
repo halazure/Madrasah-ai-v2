@@ -26,7 +26,7 @@ import {
   pickPreferredIsbn,
   resolveCandidateLanguage,
   sanitizeCoverUrl,
-} from "../src/utils/bookMetadata";
+} from "../src/utils/bookMetadata.js";
 import {
   extractNormalizedDoi,
   extractWikidataAuthorIds,
@@ -38,7 +38,7 @@ import {
   mapWikidataEntityToCandidate,
   parseSafeHtmlMetadata,
   stripBookSubtitle,
-} from "../src/utils/catalogResilience";
+} from "../src/utils/catalogResilience.js";
 import {
   VOICE_MAX_AUDIO_BYTES,
   buildTranscriptionPrompt,
@@ -47,7 +47,7 @@ import {
   normalizeAudioMimeType,
   normalizeVoiceLanguage,
   stripBase64DataUrlPrefix,
-} from "../src/utils/voiceDictation";
+} from "../src/utils/voiceDictation.js";
 
 dotenv.config();
 

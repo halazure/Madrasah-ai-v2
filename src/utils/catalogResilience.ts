@@ -13,7 +13,7 @@ import {
   pickPreferredIsbn,
   resolveCandidateLanguage,
   sanitizeCoverUrl,
-} from "./bookMetadata";
+} from "./bookMetadata.js";
 
 export const GOOGLE_BOOKS_CACHE_TTL_MS = 15 * 60 * 1000;
 export const GOOGLE_BOOKS_COOLDOWN_MS = 60 * 1000;
