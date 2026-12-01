@@ -12,7 +12,7 @@ export const RELIABILITY_LEVELS: ReliabilityLevel[] = [
     score: 1.0,
     label: 'Sumber Primer',
     shortLabel: 'Primer',
-    description: 'Kitab mu\'tamad, naskah asli, atau dokumen primer terverifikasi',
+    description: 'Kutipan langsung dari sumber yang Anda nilai primer',
   },
   {
     score: 0.7,

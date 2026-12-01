@@ -35,7 +35,7 @@ export function ProvenanceBadge({ relation, className = "" }: ProvenanceBadgePro
   if (relation.verifiedBySystem) {
     return (
       <span className={`text-[11px] font-mono text-gray-500 tabular-nums ${className}`}>
-        AI · terverifikasi{confidencePct !== null ? ` · ${confidencePct}%` : ''}
+        AI · dikonfirmasi Anda{confidencePct !== null ? ` · ${confidencePct}%` : ''}
       </span>
     );
   }
