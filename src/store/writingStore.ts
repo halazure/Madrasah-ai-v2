@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { Draft } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
-import { generateEmbedding } from '../lib/semanticSearch';
+import { generateEmbedding, EMBEDDING_MODEL_ID } from '../lib/semanticSearch';
 import { createIndexedDbStorage } from './indexedDbStorage';
 import { cleanupAfterDraftDelete } from './cascadeCleanup';
 
@@ -64,12 +64,12 @@ export const useWritingStore = create<WritingState>()(
         if (!textToEmbed) return false;
 
         try {
-          const embedding = await generateEmbedding(textToEmbed);
+          const embedding = await generateEmbedding(textToEmbed, 'passage');
           if (!Array.isArray(embedding) || embedding.length === 0) return false;
 
           set((state) => ({
             drafts: state.drafts.map(d =>
-              d.id === id ? { ...d, embedding } : d
+              d.id === id ? { ...d, embedding, embeddingModel: EMBEDDING_MODEL_ID } : d
             )
           }));
           return true;
