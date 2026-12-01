@@ -1,4 +1,6 @@
-import { fetchWithAuth, prepareSuggestTagsPayload } from '../../lib/api';
+import { fetchAiWithRetry, prepareSuggestTagsPayload } from '../../lib/api';
+import { shouldSyncEditorFromStore } from "../../utils/editorSync";
+import { buildMarkdownWithFrontmatter } from "../../utils/writingExport";
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
@@ -43,6 +45,21 @@ export function WritingDetailPage() {
   const [status, setStatus] = useState<WritingStatus>(draft?.status || 'idea');
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // M-4: pelacak perubahan belum tersimpan (pola yang sama dengan editor catatan).
+  const [isDirty, setIsDirty] = useState(false);
+  const isDirtyRef = useRef(false);
+  const lastSyncedDraftIdRef = useRef<string | null>(null);
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
+  const markDirty = () => {
+    if (!isDirtyRef.current) {
+      isDirtyRef.current = true;
+      setIsDirty(true);
+    }
+  };
+  const clearDirty = () => {
+    isDirtyRef.current = false;
+    setIsDirty(false);
+  };
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isPublishWebhookOpen, setIsPublishWebhookOpen] = useState(false);
@@ -54,12 +71,24 @@ export function WritingDetailPage() {
   const addTag = useNotesStore(state => state.addTag);
   const notes = useNotesStore(state => state.notes);
 
+  // M-4: sinkronisasi store -> draf dijaga; penulisan latar belakang
+  // (mis. indexDraft embedding) tidak boleh menimpa ketikan belum tersimpan.
   useEffect(() => {
-    if (draft) {
-      setTitle(draft.title);
-      setContent(draft.content);
-      setStatus(draft.status as WritingStatus);
+    if (!draft) return;
+    if (
+      !shouldSyncEditorFromStore({
+        currentId: draft.id,
+        lastSyncedId: lastSyncedDraftIdRef.current,
+        isDirty: isDirtyRef.current,
+      })
+    ) {
+      return;
     }
+    lastSyncedDraftIdRef.current = draft.id;
+    setTitle(draft.title);
+    setContent(draft.content);
+    setStatus(draft.status as WritingStatus);
+    clearDirty();
   }, [draft]);
 
   useEffect(() => {
@@ -72,6 +101,17 @@ export function WritingDetailPage() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [title, content, status, draft?.id]);
+
+  // M-4: peringatkan bila pengguna menutup/memuah ulang tab dengan
+  // perubahan belum tersimpan.
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
 
   if (!draft) {
     return (
@@ -97,6 +137,7 @@ export function WritingDetailPage() {
 
     // Index for semantic search
     useWritingStore.getState().indexDraft(draft.id);
+    clearDirty();;
     
     setTimeout(() => setIsSaving(false), 500);
   };
@@ -107,7 +148,7 @@ export function WritingDetailPage() {
     const toastId = addToast({ type: 'loading', message: 'AI sedang menganalisis draf tulisan...' });
 
     try {
-      const res = await fetchWithAuth("/api/ai/suggest-tags", {
+      const res = await fetchAiWithRetry("/api/ai/suggest-tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prepareSuggestTagsPayload(title + "\n\n" + content, notes)),
@@ -163,25 +204,16 @@ export function WritingDetailPage() {
     };
   }, [isExportMenuOpen]);
 
-  const generateMarkdownWithFrontmatter = () => {
-    const wordCount = content.split(/\s+/).filter(w => w.length > 0).length;
-    const tagsList = draft.tags && draft.tags.length > 0 
-      ? `\ntags:\n${draft.tags.map(t => `  - "${t}"`).join('\n')}`
-      : '\ntags: []';
-
-    return `---
-title: "${(title || draft.title || 'Tanpa Judul').replace(/"/g, '\\"')}"
-status: ${status}${tagsList}
-words: ${wordCount}
-created: ${new Date(draft.createdAt).toISOString()}
-updated: ${new Date(draft.updatedAt).toISOString()}
----
-
-# ${title || draft.title || 'Tanpa Judul'}
-
-${content}
-`;
-  };
+  // WS-F: builder diekstrak ke src/utils/writingExport.ts (teruji unit).
+  const generateMarkdownWithFrontmatter = () =>
+    buildMarkdownWithFrontmatter({
+      title: title || draft.title,
+      content,
+      status,
+      tags: draft.tags,
+      createdAt: draft.createdAt,
+      updatedAt: draft.updatedAt,
+    });
 
   const handleCopyMarkdown = async () => {
     try {
@@ -236,7 +268,13 @@ ${content}
         {/* Interactive Editor View - hidden during window.print() */}
         <div className="max-w-3xl mx-auto space-y-6 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 no-print pb-4 border-b border-gray-100">
-            <Button variant="ghost" className="gap-2 -ml-3 text-gray-500 hover:text-gray-900" onClick={() => navigate("/writing")}>
+            <Button variant="ghost" className="gap-2 -ml-3 text-gray-500 hover:text-gray-900" onClick={() => {
+              if (isDirtyRef.current) {
+                setIsLeaveDialogOpen(true);
+              } else {
+                navigate("/writing");
+              }
+            }}>
               <ArrowLeft className="w-4 h-4" />
               <span>Kembali</span>
             </Button>
@@ -335,9 +373,22 @@ ${content}
                 )}
               </div>
 
+              <span
+                className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-full border ${
+                  isSaving
+                    ? "text-gray-600 border-gray-200 bg-gray-50"
+                    : isDirty
+                      ? "text-amber-800 border-amber-200 bg-amber-50"
+                      : "text-gray-600 border-gray-200 bg-white"
+                }`}
+                role="status"
+              >
+                <span className={`w-2 h-2 rounded-full ${isSaving ? "bg-gray-400 animate-pulse" : isDirty ? "bg-amber-500" : "bg-gray-900"}`} />
+                {isSaving ? "Menyimpan…" : isDirty ? "Belum tersimpan" : "Tersimpan"}
+              </span>
               <Button onClick={handleSave} className="gap-2 bg-gray-900 text-white hover:bg-gray-800 rounded-xl">
                 <Save className="w-4 h-4" />
-                <span>{isSaving ? "Tersimpan" : "Simpan Draf"}</span>
+                <span>{isSaving ? "Menyimpan…" : "Simpan Draf"}</span>
               </Button>
             </div>
           </div>
@@ -395,7 +446,7 @@ ${content}
               <input
                 type="text"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => { setTitle(e.target.value); markDirty(); }}
                 className="text-2xl sm:text-4xl font-bold tracking-tight text-gray-900 bg-transparent border-none outline-none w-full placeholder:text-gray-300 focus:ring-0 p-0 font-display"
                 placeholder="Judul Dokumen"
               />
@@ -412,7 +463,7 @@ ${content}
               <VoiceInputButton
                 targetRef={contentRef}
                 value={content}
-                onValueChange={setContent}
+                onValueChange={(next) => { setContent(next); markDirty(); }}
                 label="Dikte Paragraf"
               />
             </div>
@@ -420,7 +471,7 @@ ${content}
             <textarea
               ref={contentRef}
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={(e) => { setContent(e.target.value); markDirty(); }}
               className="w-full min-h-[540px] text-base sm:text-lg leading-relaxed text-gray-800 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-sans"
               placeholder="Mulai menulis atau mendikte draf Anda..."
             />
@@ -439,6 +490,15 @@ ${content}
         />
       </div>
 
+      <ConfirmDialog
+        open={isLeaveDialogOpen}
+        onOpenChange={setIsLeaveDialogOpen}
+        title="Buang perubahan yang belum tersimpan?"
+        description="Draf ini memiliki perubahan yang belum disimpan. Meninggalkan halaman akan membuang perubahan tersebut."
+        confirmLabel="Buang Perubahan"
+        cancelLabel="Tetap di Sini"
+        onConfirm={() => navigate("/writing")}
+      />
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
