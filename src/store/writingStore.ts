@@ -11,8 +11,11 @@ interface WritingState {
   drafts: Draft[];
   
   addDraft: (draft: Omit<Draft, 'id' | 'createdAt' | 'status' | keyof SyncMetadata> & { id?: string; status?: Draft['status'] }) => string;
-  updateDraft: (id: string, draft: Partial<Draft>) => void;
-  deleteDraft: (id: string) => void;
+  // W-2: sama seperti updateNote/deleteNote di notesStore — mengembalikan
+  // promise penulisan persist agar penyimpan menunggu commit IndexedDB
+  // sebelum menampilkan "Tersimpan".
+  updateDraft: (id: string, draft: Partial<Draft>) => Promise<void>;
+  deleteDraft: (id: string) => Promise<void>;
   indexDraft: (id: string) => Promise<boolean>;
 }
 
@@ -41,18 +44,23 @@ export const useWritingStore = create<WritingState>()(
       },
       
       updateDraft: (id, draftData) => {
-        set((state) => ({
+        // W-2: kembalikan promise tulis persist (lihat catatan di interface).
+        const write = set((state) => ({
           drafts: state.drafts.map(d =>
             d.id === id ? { ...d, ...draftData, ...updateSyncMetadata(d) } : d
           )
-        }));
+        })) as unknown as Promise<void> | void;
+        return Promise.resolve(write);
       },
       
       deleteDraft: (id) => {
-        set((state) => ({
+        // W-2: hapus juga harus menunggu commit sebelum pindah halaman.
+        const write = set((state) => ({
           drafts: state.drafts.filter(d => d.id !== id)
-        }));
+        })) as unknown as Promise<void> | void;
+        const persisted = Promise.resolve(write);
         cleanupAfterDraftDelete(id);
+        return persisted;
       },
 
       indexDraft: async (id) => {

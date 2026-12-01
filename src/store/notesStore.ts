@@ -14,8 +14,14 @@ interface NotesState {
   tags: Tag[];
   
   addNote: (note: Omit<Note, 'id' | 'createdAt' | keyof SyncMetadata> & { id?: string }) => string;
-  updateNote: (id: string, note: Partial<Note>) => void;
-  deleteNote: (id: string) => void;
+  // W-2: mengembalikan promise penulisan persist. Middleware `persist`
+  // Zustand (v5) mengembalikan promise `storage.setItem` dari `set` yang
+  // dibungkusnya; `Promise.resolve` mengadopsi promise itu bila ada
+  // (dan langsung resolve bila storage sinkron). Pemanggil yang
+  // meng-await promise ini dijamin tulisannya sudah commit ke IndexedDB
+  // sebelum melanjutkan — "Tersimpan" tidak boleh tampil sebelum itu.
+  updateNote: (id: string, note: Partial<Note>) => Promise<void>;
+  deleteNote: (id: string) => Promise<void>;
 
   addFolder: (name: string, parentId?: string | null) => string;
   updateFolder: (id: string, name: string) => void;
@@ -60,7 +66,11 @@ export const useNotesStore = create<NotesState>()(
           noteData.tags !== undefined
             ? resolveNoteTagIds(noteData.tags, get().tags, (name) => get().addTag(name))
             : undefined;
-        set((state) => ({
+        // W-2: kembalikan promise tulis persist (lihat catatan di interface)
+        // agar penyimpan dapat menunggu commit sebelum menampilkan "Tersimpan".
+        // `set` yang dibungkus persist mengembalikan promise `setItem`
+        // storage (tipenya `unknown` di sini); Promise.resolve mengadopsinya.
+        const write = set((state) => ({
           notes: state.notes.map(n =>
             n.id === id
               ? {
@@ -71,14 +81,19 @@ export const useNotesStore = create<NotesState>()(
                 }
               : n
           )
-        }));
+        })) as unknown as Promise<void> | void;
+        return Promise.resolve(write);
       },
       
       deleteNote: (id) => {
-        set((state) => ({
+        // W-2: hapus juga harus menunggu commit — reload segera setelah
+        // hapus tidak boleh menghidupkan kembali catatan dari snapshot lama.
+        const write = set((state) => ({
           notes: state.notes.filter(n => n.id !== id)
-        }));
+        })) as unknown as Promise<void> | void;
+        const persisted = Promise.resolve(write);
         cleanupAfterNoteDelete(id);
+        return persisted;
       },
 
       addFolder: (name, parentId = null) => {

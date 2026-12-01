@@ -1,7 +1,7 @@
 import localforage from 'localforage';
-import { StateStorage } from 'zustand/middleware';
 import { useSyncStateStore } from './syncStateStore';
 import { getStoresToClearOnBackupRestore } from '../utils/storeIntegrity';
+import { withSerializedWrites, type FlushableStateStorage } from './persistWriteQueue';
 
 export const ALL_DOMAIN_STORES = [
   'notes_store',
@@ -63,11 +63,14 @@ ALL_DOMAIN_STORES.forEach((storeName) => {
  * - Registered in central storage registry for unified backup/restore & diagnostics.
  * - Automatic migration from legacy localStorage if data is found there and missing in IndexedDB.
  * - Graceful fallback to localStorage in environments where IndexedDB is blocked or unavailable.
+ * - Serialized writes (W-2): `withSerializedWrites` menahan penulisan agar
+ *   commit sesuai urutan penerbitan — tulis lama yang lambat tidak boleh
+ *   menimpa simpan yang lebih baru.
  */
-export function createIndexedDbStorage(storeName: string): StateStorage {
+export function createIndexedDbStorage(storeName: string): FlushableStateStorage {
   const instance = getStoreInstance(storeName);
 
-  return {
+  return withSerializedWrites({
     getItem: async (name: string): Promise<string | null> => {
       try {
         const item = await instance.getItem<unknown>(name);
@@ -121,7 +124,7 @@ export function createIndexedDbStorage(storeName: string): StateStorage {
         console.warn(`[IndexedDB] Error removing key "${name}" from store "${storeName}":`, err);
       }
     },
-  };
+  });
 }
 
 export interface BackupSummary {
