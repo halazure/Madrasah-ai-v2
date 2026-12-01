@@ -310,7 +310,7 @@ export function ConceptsPage() {
               filterVerifiedOnly ? "bg-white text-gray-900 shadow-xs font-semibold" : "text-gray-600 hover:text-gray-900"
             )}
           >
-            Terverifikasi Manual
+            Punya Relasi Manual
           </button>
         </div>
       </div>
