@@ -64,7 +64,8 @@ export function useKnowledgeGraph() {
       tags.forEach(tag => {
         const tagId = `tag-${tag.toLowerCase()}`;
         addNodeIfMissing(tagId, tag, 'concept');
-        addEdgeIfMissing(sourceId, tagId, 'tags');
+        // Edge turunan-otomatis dari teks: bukan relasi manual/terverifikasi.
+        addEdgeIfMissing(sourceId, tagId, 'tags', false, 1, 'ai_agent');
       });
     };
 
@@ -80,7 +81,8 @@ export function useKnowledgeGraph() {
         const targetId = existingNode ? existingNode.id : `wikilink-${linkText.toLowerCase().replace(/\s+/g, '-')}`;
         
         addNodeIfMissing(targetId, linkText, existingNode ? existingNode.type : 'concept');
-        addEdgeIfMissing(sourceId, targetId, 'references');
+        // Edge turunan-otomatis dari teks: bukan relasi manual/terverifikasi.
+        addEdgeIfMissing(sourceId, targetId, 'references', false, 1, 'ai_agent');
       });
     };
 
