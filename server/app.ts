@@ -28,6 +28,7 @@ import {
   sanitizeCoverUrl,
 } from "../src/utils/bookMetadata.js";
 import {
+  classifyCatalogFetchResult,
   extractNormalizedDoi,
   extractWikidataAuthorIds,
   isPrivateIpAddress,
@@ -38,6 +39,7 @@ import {
   mapWikidataEntityToCandidate,
   parseSafeHtmlMetadata,
   stripBookSubtitle,
+  type CatalogSourceReport,
 } from "../src/utils/catalogResilience.js";
 import {
   VOICE_MAX_AUDIO_BYTES,
@@ -48,6 +50,10 @@ import {
   normalizeVoiceLanguage,
   stripBase64DataUrlPrefix,
 } from "../src/utils/voiceDictation.js";
+import {
+  AiRequestError,
+  computeAiRetryDelayMs,
+} from "../src/utils/aiResilience.js";
 
 dotenv.config();
 
@@ -458,7 +464,7 @@ function isTimeoutOrAbortError(err: any): boolean {
   const msg = String(err?.message || err || "");
   return (
     err?.name === "AbortError" ||
-    /abort|timed?\s*out|timeout|ETIMEDOUT/i.test(msg)
+    /abort|timed?\s*out|timeout|ETIMEDOUT|batas waktu/i.test(msg)
   );
 }
 
@@ -481,6 +487,49 @@ function isAuthError(err: any): boolean {
     msg.includes("PERMISSION_DENIED") ||
     msg.includes("API_KEY_INVALID") ||
     msg.includes("API key not valid")
+  );
+}
+
+/**
+ * M-2/M-3: normalisasi segala error dari pemanggilan Gemini menjadi
+ * AiRequestError bertipe. Dipakai di dua tempat: normalisasi lastError di
+ * dalam aiPromise, dan penangkap akhir Promise.race (mis. throw saat
+ * remainingMs habis yang terjadi di luar try/catch per-attempt).
+ */
+function toAiRequestError(err: any): AiRequestError {
+  if (err instanceof AiRequestError) return err;
+  if (isTimeoutOrAbortError(err)) {
+    return new AiRequestError(
+      "timeout",
+      504,
+      "Permintaan AI melebihi batas waktu maksimal. Silakan coba lagi."
+    );
+  }
+  if (isQuotaError(err)) {
+    return new AiRequestError(
+      "quota",
+      429,
+      "Kuota Google Gemini API sedang mencapai batas (Rate Limit 429). Silakan tunggu beberapa saat atau periksa kuota di Settings > Secrets."
+    );
+  }
+  if (isAuthError(err)) {
+    return new AiRequestError(
+      "auth",
+      401,
+      "Kunci API Google Gemini tidak valid atau ditolak. Periksa GEMINI_API_KEY di Settings > Secrets."
+    );
+  }
+  if (isTransientError(err)) {
+    return new AiRequestError(
+      "transient",
+      503,
+      "Layanan Google Gemini sedang mengalami lonjakan beban (503). Silakan coba sesaat lagi."
+    );
+  }
+  return new AiRequestError(
+    "unknown",
+    500,
+    `Google Gemini Error: ${err?.message || err}`
   );
 }
 
@@ -517,7 +566,10 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
 
         try {
           if (attempt > 0) {
-            await new Promise((r) => setTimeout(r, 700 * attempt));
+            // Exponential backoff + jitter sebelum percobaan ulang.
+            await new Promise((r) =>
+              setTimeout(r, computeAiRetryDelayMs(attempt - 1))
+            );
           }
 
           const config: any = {
@@ -566,11 +618,20 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
           console.warn(`[Google Gemini] ${model} (attempt ${attempt + 1}) failed for ${options.purpose}:`, lastError?.message || lastError);
 
           if (isAuthError(err)) {
-            throw new Error("Kunci API Google Gemini tidak valid atau ditolak. Periksa GEMINI_API_KEY di Settings > Secrets.");
+            throw new AiRequestError(
+              "auth",
+              401,
+              "Kunci API Google Gemini tidak valid atau ditolak. Periksa GEMINI_API_KEY di Settings > Secrets."
+            );
           }
 
-          // On timeout for this model, skip retrying the same slow model and immediately fail over to the next candidate model
+          // On timeout for this model: fail over to the next candidate model
+          // when one exists; on the last model, retry once instead, because
+          // there is nothing left to fail over to and the outer time budget
+          // still caps the total wait.
           if (timedOutAttempt) {
+            if (hasFallbackModel) break;
+            if (attempt === 0) continue;
             break;
           }
 
@@ -595,16 +656,9 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
     }
 
     if (lastError) {
-      if (isTimeoutOrAbortError(lastError)) {
-        throw new Error("Permintaan AI melebihi batas waktu maksimal. Silakan coba lagi.");
-      }
-      if (isQuotaError(lastError)) {
-        throw new Error("Kuota Google Gemini API sedang mencapai batas (Rate Limit 429). Silakan tunggu beberapa saat atau periksa kuota di Settings > Secrets.");
-      }
-      if (isTransientError(lastError)) {
-        throw new Error("Layanan Google Gemini sedang mengalami lonjakan beban (503). Silakan coba sesaat lagi.");
-      }
-      throw new Error(`Google Gemini Error: ${lastError?.message || lastError}`);
+      // M-2/M-3: lempar error bertipe agar status asli (504/429/503/401)
+      // tidak hilang menjadi HTTP 500 generik di handler rute.
+      throw toAiRequestError(lastError);
     }
 
     throw new Error("Gagal memproses permintaan Google Gemini.");
@@ -618,7 +672,15 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
       if (!isSettled) {
         isSettled = true;
         activeController?.abort();
-        reject(new Error("Permintaan AI melebihi batas waktu maksimal. Silakan coba lagi."));
+        // M-2/M-3: tolak dengan error bertipe agar handler rute dapat
+        // memetakannya ke HTTP 504, bukan 500 generik.
+        reject(
+          new AiRequestError(
+            "timeout",
+            504,
+            "Permintaan AI melebihi batas waktu maksimal. Silakan coba lagi."
+          )
+        );
       }
     }, timeoutMs);
   });
@@ -637,7 +699,9 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
   } catch (err) {
     isSettled = true;
     if (timeoutTimer) clearTimeout(timeoutTimer);
-    throw err;
+    // M-2/M-3: error dari luar try/catch per-attempt (mis. remainingMs habis)
+    // juga harus bertipe agar status HTTP-nya terjaga.
+    throw toAiRequestError(err);
   }
 }
 
@@ -695,6 +759,21 @@ apiRouter.get("/health", (req, res) => {
   });
 });
 
+// M-2/M-3: petakan error AI bertipe ke status HTTP aslinya (503/429/504/401)
+// agar klien dapat membedakan kegagalan sementara dari error permanen.
+// Error non-AI tetap 500. Respons menyertakan `code` dan `retryable`
+// supaya UI dapat menampilkan pesan dan tombol "Coba Lagi" yang tepat.
+function sendAIError(res: any, error: any, fallbackMessage: string) {
+  if (error instanceof AiRequestError) {
+    return res.status(error.status).json({
+      error: error.message || fallbackMessage,
+      code: error.code,
+      retryable: error.retryable,
+    });
+  }
+  return res.status(500).json({ error: error?.message || fallbackMessage });
+}
+
 // AI Routes (100% Google Gemini Hybrid Architecture)
   apiRouter.post("/ai/zettelkasten", async (req, res) => {
     try {
@@ -735,7 +814,7 @@ Konteks: ${JSON.stringify(ctx)}`;
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Assistant Error:", error);
-      res.status(500).json({ error: error.message || "Failed to process AI request" });
+      sendAIError(res, error, "Failed to process AI request");
     }
   });
 
@@ -803,7 +882,7 @@ Konsep: ${JSON.stringify(conceptNames)}`;
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Suggestion Error:", error);
-      res.status(500).json({ error: error.message || "Failed to generate suggestions" });
+      sendAIError(res, error, "Failed to generate suggestions");
     }
   });
 
@@ -879,7 +958,7 @@ Buat 5-7 pasang Q&A active recall berbahasa Indonesia dalam JSON:
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Flashcard Generation Error:", error);
-      res.status(500).json({ error: error.message || "Failed to generate flashcards" });
+      sendAIError(res, error, "Failed to generate flashcards");
     }
   });
 
@@ -942,7 +1021,7 @@ feedback: 1-2 kalimat objektif berbahasa Indonesia (tanpa basa-basi).`;
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Grading Error:", error);
-      res.status(500).json({ error: error.message || "Failed to grade answer" });
+      sendAIError(res, error, "Failed to grade answer");
     }
   });
 
@@ -1030,7 +1109,7 @@ Aturan:
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Syllabus Generation Error:", error);
-      res.status(500).json({ error: error.message || "Failed to generate syllabus" });
+      sendAIError(res, error, "Failed to generate syllabus");
     }
   });
 
@@ -1111,7 +1190,7 @@ Aturan:
       res.json(resultData);
     } catch (error: any) {
       console.error("AI Literature Summarizer Error:", error);
-      res.status(500).json({ error: error.message || "Failed to summarize literature" });
+      sendAIError(res, error, "Failed to summarize literature");
     }
   });
 
@@ -1785,6 +1864,32 @@ async function fetchJsonWithTimeout(
   }
 }
 
+/**
+ * M-5: varian fetchJsonWithTimeout yang membedakan timeout, HTTP error
+ * (429/401/403/dll.), dan sukses — agar status per sumber dapat dilaporkan
+ * dengan jujur, bukan ditelan menjadi `null` tanpa jejak.
+ */
+async function fetchJsonWithStatus(
+  url: string,
+  timeoutMs = 4500
+): Promise<{ data: any | null; httpStatus: number | null; timedOut: boolean }> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { ...OPEN_LIBRARY_HEADERS },
+    });
+    if (!res.ok) return { data: null, httpStatus: res.status, timedOut: false };
+    return { data: await res.json(), httpStatus: res.status, timedOut: false };
+  } catch (err: any) {
+    const timedOut = controller.signal.aborted || err?.name === "AbortError";
+    return { data: null, httpStatus: null, timedOut };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function fetchCandidatesFromCrossref(
   title: string,
   author: string,
@@ -1929,10 +2034,22 @@ async function fetchCandidatesFromServerGoogleBooks(
   author: string,
   isbn: string,
   languagePref: EditionLanguagePreference
-): Promise<BookCandidate[]> {
+): Promise<{ candidates: BookCandidate[]; report: CatalogSourceReport }> {
   const apiKey = (process.env.GOOGLE_BOOKS_API_KEY || "").trim();
-  if (!apiKey) return [];
-  if (!title && !isbn) return [];
+  // M-5: hanya boolean keyPresent yang dicatat (tidak pernah nilai kunci).
+  if (!apiKey) {
+    console.log("[Google Books server] keyPresent=false status=unconfigured");
+    return {
+      candidates: [],
+      report: { name: "Google Books (server)", status: "unconfigured", count: 0 },
+    };
+  }
+  if (!title && !isbn) {
+    return {
+      candidates: [],
+      report: { name: "Google Books (server)", status: "skipped", count: 0 },
+    };
+  }
 
   const params = new URLSearchParams({
     maxResults: "10",
@@ -1949,12 +2066,25 @@ async function fetchCandidatesFromServerGoogleBooks(
     if (languagePref === "id") params.set("langRestrict", "id");
   }
 
-  const data = await fetchJsonWithTimeout(
+  const { data, httpStatus, timedOut } = await fetchJsonWithStatus(
     `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
     4500
   );
   const items = Array.isArray(data?.items) ? data.items : [];
-  return mapGoogleBooksItems(items, title, author, isbn);
+  const candidates = mapGoogleBooksItems(items, title, author, isbn);
+  const status = classifyCatalogFetchResult({
+    httpStatus,
+    timedOut,
+    keyPresent: true,
+    count: candidates.length,
+  });
+  console.log(
+    `[Google Books server] keyPresent=true httpStatus=${httpStatus} items=${items.length} candidates=${candidates.length} status=${status}`
+  );
+  return {
+    candidates,
+    report: { name: "Google Books (server)", status, count: candidates.length },
+  };
 }
 
 async function verifyHostnameNotPrivate(rawUrl: string): Promise<void> {
@@ -2111,8 +2241,8 @@ async function fetchSafeExternalHtml(
 
       sendLog(
         cleanIsbn
-          ? `Memeriksa ISBN ${cleanIsbn} di Open Library, Digital Archive, dan Crossref...`
-          : "Mencari di Open Library, Digital Archive, Crossref, OpenAlex, dan Wikidata..."
+          ? `Memeriksa ISBN ${cleanIsbn} di Open Library, Digital Archive, Crossref, dan Google Books (server)...`
+          : "Mencari di Open Library, Digital Archive, Crossref, OpenAlex, Wikidata, dan Google Books (server)..."
       );
 
       const [olSettled, archiveSettled, crossrefSettled, openAlexSettled, wikidataSettled, gbServerSettled] =
@@ -2136,13 +2266,58 @@ async function fetchSafeExternalHtml(
           ? archiveSettled.value
           : { candidates: [] as BookCandidate[], timedOut: true };
 
+      const gbCandidates =
+        gbServerSettled.status === "fulfilled" ? gbServerSettled.value.candidates : [];
+      const gbReport: CatalogSourceReport =
+        gbServerSettled.status === "fulfilled"
+          ? gbServerSettled.value.report
+          : { name: "Google Books (server)", status: "unavailable", count: 0 };
+
+      // M-5: status diagnostik per sumber (tidak pernah melaporkan sumber
+      // yang gagal sebagai berhasil). Hitungan adalah kandidat mentah
+      // sebelum dedup; kandidat akhir setelah dedup bisa lebih sedikit.
+      const timedOutStatus = (
+        timedOut: boolean,
+        count: number
+      ): CatalogSourceReport["status"] => (timedOut ? "timeout" : count > 0 ? "ok" : "empty");
+      const settledCount = (s: PromiseSettledResult<BookCandidate[]>): number =>
+        s.status === "fulfilled" ? s.value.length : 0;
+      const settledStatus = (s: PromiseSettledResult<BookCandidate[]>): CatalogSourceReport["status"] =>
+        s.status === "fulfilled" ? (s.value.length > 0 ? "ok" : "empty") : "unavailable";
+      const sources: CatalogSourceReport[] = [
+        {
+          name: "Open Library",
+          status:
+            olSettled.status === "rejected"
+              ? "unavailable"
+              : timedOutStatus(olRes.timedOut, olRes.candidates.length),
+          count: olRes.candidates.length,
+        },
+        {
+          name: "Digital Archive",
+          status:
+            archiveSettled.status === "rejected"
+              ? "unavailable"
+              : timedOutStatus(archiveRes.timedOut, archiveRes.candidates.length),
+          count: archiveRes.candidates.length,
+        },
+        { name: "Crossref", status: settledStatus(crossrefSettled), count: settledCount(crossrefSettled) },
+        { name: "OpenAlex", status: settledStatus(openAlexSettled), count: settledCount(openAlexSettled) },
+        {
+          name: "Wikidata",
+          status: cleanIsbn ? "skipped" : settledStatus(wikidataSettled),
+          count: settledCount(wikidataSettled),
+        },
+        gbReport,
+      ];
+
       const allRawCandidates: BookCandidate[] = [
         ...olRes.candidates,
         ...archiveRes.candidates,
         ...(crossrefSettled.status === "fulfilled" ? crossrefSettled.value : []),
         ...(openAlexSettled.status === "fulfilled" ? openAlexSettled.value : []),
         ...(wikidataSettled.status === "fulfilled" ? wikidataSettled.value : []),
-        ...(gbServerSettled.status === "fulfilled" ? gbServerSettled.value : []),
+        ...gbCandidates,
       ];
 
       const mergedPreVerify = deduplicateAndRankCandidates(allRawCandidates, languagePref, 12);
@@ -2152,6 +2327,7 @@ async function fetchSafeExternalHtml(
       const top = finalCandidates[0];
       const payload = {
         candidates: finalCandidates,
+        sources,
         title: top?.title || cleanTitle,
         author: top?.author || cleanAuthor || undefined,
         isbn: top?.isbn || cleanIsbn || undefined,
@@ -2279,6 +2455,11 @@ ATURAN KETAT:
           if (!isQuotaError(err) && !isTransientError(err) && !isTimeoutOrAbortError(err)) {
             throw err;
           }
+          // Backoff + jitter sebelum mencoba model berikutnya, agar retry
+          // tidak menghantam layanan yang sedang kelebihan beban.
+          await new Promise((r) =>
+            setTimeout(r, computeAiRetryDelayMs(candidateModels.indexOf(model)))
+          );
         }
       }
 
@@ -2501,6 +2682,14 @@ ATURAN KETAT:
         }
       } catch {
         return res.status(400).json({ error: "Format Webhook URL tidak valid." });
+      }
+
+      // WS-F: tolak target jaringan privat/lokal (SSRF) — perlindungan yang
+      // sama dengan yang dipakai /api/ai/url-metadata.
+      try {
+        await verifyHostnameNotPrivate(targetUrl);
+      } catch (err: any) {
+        return res.status(400).json({ error: err.message || "Tautan webhook tidak diizinkan." });
       }
 
       const headers: Record<string, string> = {
