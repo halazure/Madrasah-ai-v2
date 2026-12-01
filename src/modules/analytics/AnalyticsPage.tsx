@@ -6,6 +6,7 @@ import {
   Cell, 
   ResponsiveContainer, 
   Tooltip as RechartsTooltip, 
+  Legend as RechartsLegend,
   BarChart, 
   Bar, 
   XAxis, 
@@ -211,6 +212,12 @@ export function AnalyticsPage() {
                   </Pie>
                   <RechartsTooltip 
                     contentStyle={{ borderRadius: '8px', border: '1px solid #e5e7eb', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }}
+                  />
+                  <RechartsLegend
+                    verticalAlign="bottom"
+                    formatter={(value: string) => (
+                      <span style={{ color: '#374151', fontSize: 12 }}>{value}</span>
+                    )}
                   />
                 </PieChart>
               </ResponsiveContainer>
