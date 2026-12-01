@@ -1,3 +1,5 @@
+export { AiRequestError, fetchAiWithRetry } from "../utils/aiResilience";
+
 export async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
   return fetch(url, {
     ...options,
