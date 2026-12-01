@@ -486,6 +486,11 @@ export function findDuplicateBook(
   if (!normTitle || normTitle.length < 2) return null;
 
   for (const book of books) {
+    // ISBN berbeda yang sama-sama valid berarti edisi berbeda, bukan duplikat,
+    // meskipun judul dan penulisnya sama.
+    if (cleanIsbn.length >= 10 && book.isbn && normalizeIsbn(book.isbn).length >= 10) {
+      if (normalizeIsbn(book.isbn) !== cleanIsbn) continue;
+    }
     if (normalizeForMatch(book.title) !== normTitle) continue;
     if (!normAuthor) return book;
     const bookAuthor = authors.find((a) => a.id === book.authorId)?.name || "";
@@ -495,6 +500,39 @@ export function findDuplicateBook(
   }
 
   return null;
+}
+
+/**
+ * Mengelompokkan buku-buku yang kemungkinan duplikat satu sama lain.
+ * Hanya untuk pratinjau non-destruktif (tidak menghapus atau menggabungkan
+ * apa pun). Setiap kelompok berisi 2 buku atau lebih yang saling cocok
+ * menurut aturan yang sama dengan findDuplicateBook.
+ */
+export function findAllDuplicateBooks(books: Book[], authors: Author[]): Book[][] {
+  const groups: Book[][] = [];
+  const assigned = new Set<string>();
+
+  for (const book of books) {
+    if (assigned.has(book.id)) continue;
+    const authorName = authors.find((a) => a.id === book.authorId)?.name || "";
+    const matches = books.filter(
+      (other) =>
+        other.id !== book.id &&
+        !assigned.has(other.id) &&
+        findDuplicateBook([other], authors, {
+          title: book.title,
+          authorName,
+          isbn: book.isbn,
+        }) !== null
+    );
+    if (matches.length > 0) {
+      const group = [book, ...matches];
+      groups.push(group);
+      for (const member of group) assigned.add(member.id);
+    }
+  }
+
+  return groups;
 }
 
 export function resolveInitialBookProgress(

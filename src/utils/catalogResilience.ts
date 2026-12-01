@@ -136,6 +136,64 @@ export function getGoogleBooksCooldownRemainingMs(
   }
 }
 
+/**
+ * Status diagnostik per sumber katalog (M-5). Sebuah sumber tidak pernah
+ * dilaporkan "berhasil" bila ia sebenarnya gagal, kehabisan kuota, timeout,
+ * atau tidak dikonfigurasi.
+ */
+export type CatalogSourceStatus =
+  | "ok"
+  | "empty"
+  | "rate_limited"
+  | "timeout"
+  | "unavailable"
+  | "unconfigured"
+  | "skipped";
+
+export interface CatalogSourceReport {
+  /** Nama sumber, mis. "Open Library", "Google Books (server)". */
+  name: string;
+  status: CatalogSourceStatus;
+  /** Jumlah kandidat mentah yang dikembalikan sumber sebelum dedup. */
+  count: number;
+}
+
+export function classifyCatalogFetchResult(input: {
+  /** Status HTTP (null bila request tidak pernah mendapat respons). */
+  httpStatus?: number | null;
+  /** True bila request dibatalkan karena batas waktu. */
+  timedOut?: boolean;
+  /** False bila kunci/API sumber tidak dikonfigurasi (hanya relevan untuk sumber berkunci). */
+  keyPresent?: boolean;
+  /** Jumlah kandidat yang dikembalikan. */
+  count?: number;
+}): CatalogSourceStatus {
+  if (input.keyPresent === false) return "unconfigured";
+  if (input.timedOut) return "timeout";
+  const status = input.httpStatus;
+  if (status === 429) return "rate_limited";
+  if (status === 401 || status === 403) return "unavailable";
+  if (status === null || status === undefined || status === 0) return "unavailable";
+  if (status >= 200 && status < 300) {
+    return (input.count ?? 0) > 0 ? "ok" : "empty";
+  }
+  return "unavailable";
+}
+
+const CATALOG_SOURCE_STATUS_LABELS: Record<CatalogSourceStatus, string> = {
+  ok: "berhasil",
+  empty: "tidak ada hasil",
+  rate_limited: "jeda kuota",
+  timeout: "timeout",
+  unavailable: "tidak tersedia",
+  unconfigured: "tidak dikonfigurasi",
+  skipped: "dilewati",
+};
+
+export function formatCatalogSourceStatus(status: CatalogSourceStatus): string {
+  return CATALOG_SOURCE_STATUS_LABELS[status] || status;
+}
+
 export function stripBookSubtitle(rawTitle: string): string {
   const trimmed = String(rawTitle || "").trim();
   if (!trimmed) return "";
