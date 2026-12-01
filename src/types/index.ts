@@ -93,6 +93,8 @@ export interface BookInfoResponse {
   isbn?: string;
   title?: string;
   candidates?: BookCandidate[];
+  /** M-5: status diagnostik per sumber katalog (lihat CatalogSourceReport). */
+  sources?: import("../utils/catalogResilience").CatalogSourceReport[];
 }
 
 export interface UrlMetadataResponse {
