@@ -8,6 +8,7 @@ import {
   extractNormalizedDoi,
   formatCatalogSourceStatus,
   getGoogleBooksCooldownRemainingMs,
+  isPrivateIpAddress,
   isSafeExternalUrl,
   mapCrossrefWorkToCandidate,
   mapGoogleBooksItems,
@@ -233,4 +234,22 @@ test("catalog source status classification never reports a failed source as ok (
   assert.equal(formatCatalogSourceStatus("rate_limited"), "jeda kuota");
   assert.equal(formatCatalogSourceStatus("unconfigured"), "tidak dikonfigurasi");
   assert.equal(formatCatalogSourceStatus("ok"), "berhasil");
+});
+
+test("isPrivateIpAddress menolak bentuk IPv6 non-kanonik (SEC-03)", () => {
+  // Loopback dalam bentuk heksadesimal — sebelumnya lolos.
+  assert.equal(isPrivateIpAddress("::ffff:7f00:1"), true);
+  assert.equal(isPrivateIpAddress("::ffff:7f00:0001"), true);
+  assert.equal(isPrivateIpAddress("0:0:0:0:0:0:0:1"), true);
+  assert.equal(isPrivateIpAddress("::1"), true);
+  assert.equal(isPrivateIpAddress("::"), true);
+  assert.equal(isPrivateIpAddress("fe80::1"), true);
+  assert.equal(isPrivateIpAddress("fd00::1"), true);
+  assert.equal(isPrivateIpAddress("fc00::1"), true);
+  assert.equal(isPrivateIpAddress("::ffff:127.0.0.1"), true);
+  assert.equal(isPrivateIpAddress("::ffff:0a00:0001"), true);
+  // Publik — harus lolos.
+  assert.equal(isPrivateIpAddress("8.8.8.8"), false);
+  assert.equal(isPrivateIpAddress("::ffff:0808:0808"), false);
+  assert.equal(isPrivateIpAddress("2001:4860:4860::8888"), false);
 });

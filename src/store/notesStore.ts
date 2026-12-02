@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { Note, Folder, Tag } from '../types';
 import { createSyncMetadata, updateSyncMetadata } from './syncUtils';
 import { SyncMetadata } from '../types';
-import { generateEmbedding } from '../lib/semanticSearch';
+import { generateEmbedding, EMBEDDING_MODEL_ID } from '../lib/semanticSearch';
 import { createIndexedDbStorage } from './indexedDbStorage';
 import { resolveNoteTagIds } from '../utils/storeIntegrity';
 import { cleanupAfterNoteDelete } from './cascadeCleanup';
@@ -132,12 +132,12 @@ export const useNotesStore = create<NotesState>()(
         if (!textToEmbed) return false;
 
         try {
-          const embedding = await generateEmbedding(textToEmbed);
+          const embedding = await generateEmbedding(textToEmbed, 'passage');
           if (!Array.isArray(embedding) || embedding.length === 0) return false;
 
           set((state) => ({
             notes: state.notes.map(n =>
-              n.id === id ? { ...n, embedding } : n
+              n.id === id ? { ...n, embedding, embeddingModel: EMBEDDING_MODEL_ID } : n
             )
           }));
           return true;

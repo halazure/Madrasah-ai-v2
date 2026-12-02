@@ -21,6 +21,7 @@ export type AiErrorKind =
   | "quota"
   | "timeout"
   | "auth"
+  | "config"
   | "bad_request"
   | "invalid_response"
   | "unknown";
@@ -50,6 +51,11 @@ export function classifyAiFailure(
   message: string
 ): { kind: AiErrorKind; retryable: boolean } {
   const msg = String(message || "");
+  // Error konfigurasi (mis. kunci API belum diatur) tidak pernah di-retry:
+  // pengulangan tidak akan mengubah apa pun sampai konfigurasi diperbaiki.
+  if (/belum dikonfigurasi|not configured|API key belum|GEMINI_API_KEY/i.test(msg)) {
+    return { kind: "config", retryable: false };
+  }
   if (status === 429 || /429|RESOURCE_EXHAUSTED|rate limit/i.test(msg)) {
     return { kind: "quota", retryable: true };
   }
@@ -59,7 +65,13 @@ export function classifyAiFailure(
   if (status === 400 || status === 404 || status === 422) {
     return { kind: "bad_request", retryable: false };
   }
-  if (status === 503 || status === 500 || /503|UNAVAILABLE|lonjakan beban/i.test(msg)) {
+  // HTTP 500 hanya dianggap sementara bila pesannya menunjukkan beban
+  // berlebih; 500 generik (mis. galat internal tak dikenal) tidak di-retry
+  // membabi buta.
+  if (
+    status === 503 ||
+    /503|UNAVAILABLE|lonjakan beban|overloaded|service unavailable/i.test(msg)
+  ) {
     return { kind: "transient", retryable: true };
   }
   if (
