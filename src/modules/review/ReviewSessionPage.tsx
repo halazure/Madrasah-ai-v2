@@ -1,9 +1,9 @@
-import { fetchWithAuth } from '../../lib/api';
+import { AiRequestError, fetchAiWithRetry } from '../../lib/api';
 import { useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
-import { ArrowLeft, CheckCircle2, BrainCircuit, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, BrainCircuit, Loader2 } from "lucide-react";
 import { useReviewStore } from "../../store/reviewStore";
 import { MarkdownRenderer } from "../../components/ui/MarkdownRenderer";
 import { useToastStore } from "../../store/toastStore";
@@ -30,6 +30,9 @@ export function ReviewSessionPage() {
   const answerInputRef = useRef<HTMLTextAreaElement>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState<{isCorrect: boolean, quality: number, feedback: string} | null>(null);
+  // M-2: kegagalan AI disimpan terpisah dari hasil penilaian. Skor/kualitas
+  // TIDAK PERNAH ditampilkan saat pemanggilan AI gagal.
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
 
   if (!deck) {
     return (
@@ -62,6 +65,7 @@ export function ReviewSessionPage() {
   const handleReview = (quality: number) => {
     // quality: 0 (Again), 3 (Hard), 4 (Good), 5 (Easy)
     reviewFlashcard(currentCard.id, quality);
+    setEvaluationError(null);
     
     // Move to next card
     if (currentIndex < dueCards.length - 1) {
@@ -78,11 +82,12 @@ export function ReviewSessionPage() {
     if (!userAnswer.trim()) return;
     setIsEvaluating(true);
     setEvaluationResult(null);
+    setEvaluationError(null);
     setShowAnswer(true); // show the real answer too
     const toastId = addToast({ type: 'loading', message: 'AI sedang mengevaluasi jawaban Anda...' });
     
     try {
-      const res = await fetchWithAuth("/api/ai/grade-flashcard", {
+      const res = await fetchAiWithRetry("/api/ai/grade-flashcard", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -96,20 +101,20 @@ export function ReviewSessionPage() {
         setEvaluationResult(data);
         updateToast(toastId, { type: 'success', message: 'Evaluasi selesai.' });
       } else {
-        setEvaluationResult({
-          isCorrect: false,
-          quality: 2,
-          feedback: data.error || "Gagal menghubungkan ke AI Penilai. Silakan nilai sendiri secara manual."
-        });
+        // M-2: kegagalan AI BUKAN hasil penilaian. Jangan pernah mengisi
+        // evaluationResult (dan skor) dari cabang error.
+        setEvaluationError(data.error || "Gagal mengevaluasi jawaban. Silakan nilai sendiri secara manual.");
         updateToast(toastId, { type: 'error', message: data.error || 'Gagal mengevaluasi jawaban.' });
       }
     } catch (err: any) {
       console.error(err);
-      setEvaluationResult({
-        isCorrect: false,
-        quality: 2,
-        feedback: "Koneksi ke AI terputus. Silakan pilih nilai evaluasi manual di bawah ini."
-      });
+      // fetchAiWithRetry melempar AiRequestError untuk timeout/koneksi setelah
+      // semua percobaan habis; pesannya aman ditampilkan apa adanya.
+      setEvaluationError(
+        err instanceof AiRequestError
+          ? err.message
+          : "Koneksi ke AI terputus. Silakan pilih nilai evaluasi manual di bawah ini."
+      );
       updateToast(toastId, { type: 'error', message: 'Koneksi ke layanan AI terputus.' });
     } finally {
       setIsEvaluating(false);
@@ -149,6 +154,27 @@ export function ReviewSessionPage() {
                   <p className="text-[11px] text-gray-500 font-mono mt-2 pt-2 border-t border-gray-100">
                     Hasil AI — periksa ke sumber sebelum dijadikan pegangan.
                   </p>
+                </div>
+              )}
+              {evaluationError && !isEvaluating && (
+                <div className="mt-6 p-4 rounded-xl text-left text-sm w-full border bg-amber-50 border-amber-200 text-amber-900">
+                  <div className="flex items-center gap-2 mb-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span className="font-semibold font-display">Penilaian AI gagal</span>
+                  </div>
+                  <p className="leading-relaxed">{evaluationError}</p>
+                  <p className="text-xs mt-2">
+                    Ini bukan hasil penilaian. Anda tetap dapat menilai sendiri secara manual di bawah ini.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3 bg-white min-h-[44px] sm:min-h-0"
+                    onClick={handleEvaluate}
+                    disabled={isEvaluating}
+                  >
+                    Coba Lagi
+                  </Button>
                 </div>
               )}
               {isEvaluating && (

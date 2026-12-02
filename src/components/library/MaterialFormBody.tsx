@@ -16,7 +16,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { fetchWithAuth } from "../../lib/api";
+import { fetchAiWithRetry, fetchWithAuth } from "../../lib/api";
 import { fetchGoogleBooksFromBrowser } from "../../lib/bookCatalog";
 import { useToastStore } from "../../store/toastStore";
 import type {
@@ -39,6 +39,10 @@ import {
   type MaterialFormValidationErrors,
 } from "../../utils/bookMetadata";
 import { cn } from "../../utils/cn";
+import {
+  formatCatalogSourceStatus,
+  type CatalogSourceReport,
+} from "../../utils/catalogResilience";
 import { compressCoverImageFile } from "../../utils/imageCompression";
 import { Button } from "../ui/Button";
 import { MetadataRow } from "../ui/MetadataRow";
@@ -131,7 +135,7 @@ async function fetchServerCatalogFromApi(
     forceRefresh: boolean;
   },
   onLog: (msg: string) => void
-): Promise<BookCandidate[]> {
+): Promise<{ candidates: BookCandidate[]; sources: CatalogSourceReport[] }> {
   const res = await fetchWithAuth("/api/ai/book-info", {
     method: "POST",
     headers: {
@@ -152,7 +156,7 @@ async function fetchServerCatalogFromApi(
     throw new Error(errMsg);
   }
 
-  if (!res.body) return [];
+  if (!res.body) return { candidates: [], sources: [] };
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -192,7 +196,10 @@ async function fetchServerCatalogFromApi(
     throw new Error(streamError);
   }
 
-  return Array.isArray(finalData?.candidates) ? finalData.candidates : [];
+  return {
+    candidates: Array.isArray(finalData?.candidates) ? finalData.candidates : [],
+    sources: Array.isArray(finalData?.sources) ? finalData.sources : [],
+  };
 }
 
 async function fetchWebSearchCatalogFromApi(payload: {
@@ -201,7 +208,7 @@ async function fetchWebSearchCatalogFromApi(payload: {
   isbn: string;
   languagePref: EditionLanguagePreference;
 }): Promise<{ candidates: BookCandidate[]; groundingSources: GroundingSourceLink[] }> {
-  const res = await fetchWithAuth("/api/ai/book-info-web", {
+  const res = await fetchAiWithRetry("/api/ai/book-info-web", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -283,6 +290,9 @@ export function MaterialFormBody({
   const [statusKind, setStatusKind] = useState<"neutral" | "error">("neutral");
   const [candidates, setCandidates] = useState<BookCandidate[]>([]);
   const [appliedCandidate, setAppliedCandidate] = useState<BookCandidate | null>(null);
+  // M-5: status diagnostik per sumber katalog dari pencarian terakhir.
+  const [serverSources, setServerSources] = useState<CatalogSourceReport[]>([]);
+  const [browserGbStatus, setBrowserGbStatus] = useState<{ rateLimited: boolean; count: number } | null>(null);
 
   const [showCoverUrlInput, setShowCoverUrlInput] = useState(false);
   const [isCompressingCover, setIsCompressingCover] = useState(false);
@@ -372,7 +382,13 @@ export function MaterialFormBody({
     const gbCandidates = gbResult?.candidates || [];
     const gbRateLimited = gbResult?.rateLimited || false;
     const gbError = gbSettled.status === "fulfilled" ? gbResult?.error : "Google Books tidak merespons.";
-    const serverCandidates = serverSettled.status === "fulfilled" ? serverSettled.value : [];
+    const serverResult =
+      serverSettled.status === "fulfilled"
+        ? serverSettled.value
+        : { candidates: [] as BookCandidate[], sources: [] as CatalogSourceReport[] };
+    const serverCandidates = serverResult.candidates;
+    setServerSources(serverResult.sources);
+    setBrowserGbStatus({ rateLimited: gbRateLimited, count: gbCandidates.length });
     const serverError =
       serverSettled.status === "rejected"
         ? serverSettled.reason?.message || "Server katalog gagal dihubungi."
@@ -759,6 +775,33 @@ export function MaterialFormBody({
                   <span>{statusMessage}</span>
                 </div>
 
+                {hasSearched && !isSearching && (serverSources.length > 0 || browserGbStatus) && (
+                  <div className="pt-2 border-t border-gray-200/80">
+                    <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider font-mono mb-1.5">
+                      Status sumber katalog
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {browserGbStatus && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-50 border border-gray-200 text-[11px] font-mono text-gray-600">
+                          Google Books (peramban):{" "}
+                          {browserGbStatus.rateLimited
+                            ? "jeda kuota"
+                            : `berhasil (${browserGbStatus.count})`}
+                        </span>
+                      )}
+                      {serverSources.map((src) => (
+                        <span
+                          key={src.name}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-50 border border-gray-200 text-[11px] font-mono text-gray-600"
+                        >
+                          {src.name}: {formatCatalogSourceStatus(src.status)}
+                          {src.count > 0 ? ` (${src.count})` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {hasSearched && !isSearching && candidates.length === 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-gray-200/80">
                     <button
@@ -981,11 +1024,13 @@ export function MaterialFormBody({
 
           {/* Duplicate Alert */}
           {duplicateBook && onOpenExistingBook && (
-            <div className="p-3 rounded-xl border border-gray-300 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <span className="text-gray-700 flex items-start sm:items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-gray-900 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <span className="text-amber-900 flex items-start sm:items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
                 <span>
-                  Materi serupa <strong>&ldquo;{duplicateBook.title}&rdquo;</strong> sudah ada di Pustaka.
+                  <strong>Duplikat terdeteksi:</strong> materi serupa{" "}
+                  <strong>&ldquo;{duplicateBook.title}&rdquo;</strong> sudah ada di Pustaka.
+                  Menyimpan akan meminta konfirmasi terlebih dahulu.
                 </span>
               </span>
               <button

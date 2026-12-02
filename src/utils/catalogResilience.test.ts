@@ -4,7 +4,9 @@ import {
   GOOGLE_BOOKS_CACHE_TTL_MS,
   GOOGLE_BOOKS_COOLDOWN_MS,
   buildGoogleBooksCacheKey,
+  classifyCatalogFetchResult,
   extractNormalizedDoi,
+  formatCatalogSourceStatus,
   getGoogleBooksCooldownRemainingMs,
   isSafeExternalUrl,
   mapCrossrefWorkToCandidate,
@@ -197,4 +199,38 @@ test("external catalog mappers normalize Crossref, OpenAlex, Wikidata, and Googl
   assert.equal(gb.length, 1);
   assert.equal(gb[0].language, "id");
   assert.equal(gb[0].coverUrl, "https://books.google.com/cover.jpg");
+});
+
+test("catalog source status classification never reports a failed source as ok (M-5)", () => {
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: 200, count: 3 }),
+    "ok"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: 200, count: 0 }),
+    "empty"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: 429, count: 0 }),
+    "rate_limited"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: null, timedOut: true }),
+    "timeout"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: 403, count: 0 }),
+    "unavailable"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: null, timedOut: false }),
+    "unavailable"
+  );
+  assert.equal(
+    classifyCatalogFetchResult({ httpStatus: 200, count: 5, keyPresent: false }),
+    "unconfigured"
+  );
+  assert.equal(formatCatalogSourceStatus("rate_limited"), "jeda kuota");
+  assert.equal(formatCatalogSourceStatus("unconfigured"), "tidak dikonfigurasi");
+  assert.equal(formatCatalogSourceStatus("ok"), "berhasil");
 });

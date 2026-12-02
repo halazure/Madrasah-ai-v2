@@ -46,6 +46,12 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 10485760, // Increase cache limit to 10MB to avoid precaching warnings
+          // L-4: jangan biarkan service worker mencegat navigasi /api/* —
+          // request API (mis. /api/health yang dibuka langsung) harus sampai
+          // ke server, bukan dijawab dengan index.html lalu 404 aplikasi.
+          // Allowlist ini menggantikan default Workbox, jadi pola di bawah
+          // mengizinkan semua rute SPA kecuali yang berawalan /api/.
+          navigateFallbackAllowlist: [/^(?!\/api\/).*$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

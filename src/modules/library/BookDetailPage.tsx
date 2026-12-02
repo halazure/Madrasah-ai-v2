@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef } from "react";
-import { fetchWithAuth, prepareContentExcerpt } from "../../lib/api";
+import { fetchAiWithRetry, prepareContentExcerpt } from "../../lib/api";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { VoiceInputButton } from "../../components/ui/VoiceInputButton";
@@ -342,7 +342,7 @@ export function BookDetailPage() {
     const toastId = addToast({ type: 'loading', message: 'AI sedang merangkum literatur...' });
 
     try {
-      const res = await fetchWithAuth("/api/ai/summarize-literature", {
+      const res = await fetchAiWithRetry("/api/ai/summarize-literature", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: prepareContentExcerpt(textToSummarize, 4800) })

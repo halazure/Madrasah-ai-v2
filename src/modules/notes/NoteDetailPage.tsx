@@ -1,4 +1,5 @@
-import { fetchWithAuth, prepareContentExcerpt, prepareSuggestTagsPayload } from '../../lib/api';
+import { AiRequestError, fetchAiWithRetry, prepareContentExcerpt, prepareSuggestTagsPayload } from '../../lib/api';
+import { shouldSyncEditorFromStore } from '../../utils/editorSync';
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
@@ -86,6 +87,22 @@ export function NoteDetailPage() {
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // M-4: pelacak perubahan belum tersimpan. Ref dipakai di dalam effect
+  // sinkronisasi (state saja akan basi di closure effect).
+  const [isDirty, setIsDirty] = useState(false);
+  const isDirtyRef = useRef(false);
+  const lastSyncedNoteIdRef = useRef<string | null>(null);
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
+  const markDirty = () => {
+    if (!isDirtyRef.current) {
+      isDirtyRef.current = true;
+      setIsDirty(true);
+    }
+  };
+  const clearDirty = () => {
+    isDirtyRef.current = false;
+    setIsDirty(false);
+  };
   const [previewMode, setPreviewMode] = useState(false);
   const [quoteValidationError, setQuoteValidationError] = useState<string | null>(null);
   const rawQuoteRef = useRef<HTMLTextAreaElement>(null);
@@ -96,6 +113,9 @@ export function NoteDetailPage() {
   
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  // M-3: kegagalan pembuatan kartu disimpan sebagai error eksplisit, bukan
+  // diam-diam kembali ke keadaan kosong; modal menawarkan "Coba Lagi".
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [generatedCards, setGeneratedCards] = useState<Array<{front: string, back: string}>>([]);
   const [selectedDeckId, setSelectedDeckId] = useState<string>("");
   const [isSaved, setIsSaved] = useState(false);
@@ -165,18 +185,31 @@ export function NoteDetailPage() {
   };
   const [aiSuggestions, setAiSuggestions] = useState<{ tags: string[], icon: string } | null>(null);
 
+  // M-4: sinkronisasi store -> draf dijaga. Tanpa penjaga ini, penulisan
+  // latar belakang (mis. indexNote embedding yang mendarat detik setelah
+  // catatan dibuat/disimpan) menimpa ketikan yang belum tersimpan.
   useEffect(() => {
-    if (note) {
-      setTitle(note.title);
-      setContent(note.content);
-      setRawQuote(note.rawQuote || "");
-      setReferenceCitation(note.referenceCitation || "");
-      setType(note.type);
-      setStatus(note.status);
-      setFolderId(note.folderId);
-      setNoteTags(note.tags);
-      setEpistemicDomain(note.epistemicDomain || "");
+    if (!note) return;
+    if (
+      !shouldSyncEditorFromStore({
+        currentId: note.id,
+        lastSyncedId: lastSyncedNoteIdRef.current,
+        isDirty: isDirtyRef.current,
+      })
+    ) {
+      return;
     }
+    lastSyncedNoteIdRef.current = note.id;
+    setTitle(note.title);
+    setContent(note.content);
+    setRawQuote(note.rawQuote || "");
+    setReferenceCitation(note.referenceCitation || "");
+    setType(note.type);
+    setStatus(note.status);
+    setFolderId(note.folderId);
+    setNoteTags(note.tags);
+    setEpistemicDomain(note.epistemicDomain || "");
+    clearDirty();
   }, [note]);
 
   useEffect(() => {
@@ -189,6 +222,17 @@ export function NoteDetailPage() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [title, content, rawQuote, referenceCitation, type, status, folderId, noteTags, epistemicDomain, note?.id]);
+
+  // M-4: peringatkan bila pengguna menutup/memuah ulang tab dengan
+  // perubahan belum tersimpan.
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
 
   if (!note) {
     return (
@@ -239,6 +283,7 @@ export function NoteDetailPage() {
     
     // Index for semantic search
     useNotesStore.getState().indexNote(note.id);
+    clearDirty();
     addToast({ type: 'success', message: 'Catatan tersimpan.' });
     
     setTimeout(() => setIsSaving(false), 500); 
@@ -252,11 +297,12 @@ export function NoteDetailPage() {
   const handleGenerateCards = async () => {
     setIsGenerating(true);
     setGeneratedCards([]);
+    setGenerationError(null);
     setIsSaved(false);
     const toastId = addToast({ type: 'loading', message: 'AI sedang menyusun kartu flash...' });
     
     try {
-      const res = await fetchWithAuth("/api/ai/generate-flashcards", {
+      const res = await fetchAiWithRetry("/api/ai/generate-flashcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: prepareContentExcerpt(title + "\n\n" + content, 4800) }),
@@ -266,10 +312,16 @@ export function NoteDetailPage() {
         setGeneratedCards(data.flashcards);
         updateToast(toastId, { type: 'success', message: `Berhasil membuat ${data.flashcards.length} kartu flash!` });
       } else {
+        // M-3: tidak ada kartu parsial — generatedCards tetap [] dan error
+        // ditampilkan di modal dengan opsi coba lagi.
+        setGenerationError(data.error || "Gagal membuat kartu flash. Periksa API key.");
         updateToast(toastId, { type: 'error', message: data.error || "Gagal membuat kartu flash. Periksa API key." });
       }
     } catch (err: any) {
       console.error(err);
+      setGenerationError(
+        err instanceof AiRequestError ? err.message : "Gagal menghubungkan ke layanan AI."
+      );
       updateToast(toastId, { type: 'error', message: "Gagal menghubungkan ke layanan AI." });
     } finally {
       setIsGenerating(false);
@@ -308,7 +360,7 @@ export function NoteDetailPage() {
     const toastId = addToast({ type: 'loading', message: 'AI sedang menganalisis catatan...' });
 
     try {
-      const res = await fetchWithAuth("/api/ai/suggest-tags", {
+      const res = await fetchAiWithRetry("/api/ai/suggest-tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prepareSuggestTagsPayload(title + "\n\n" + content, notes.filter(n => n.id !== id))),
@@ -325,7 +377,7 @@ export function NoteDetailPage() {
       }
     } catch (err: any) {
       console.error("Analysis failed:", err);
-      updateToast(toastId, { type: 'error', message: "Terjadi kesalahan koneksi saat menganalisis." });
+      updateToast(toastId, { type: 'error', message: err instanceof AiRequestError ? err.message : "Terjadi kesalahan koneksi saat menganalisis." });
     } finally {
       setIsAnalyzing(false);
     }
@@ -399,8 +451,14 @@ export function NoteDetailPage() {
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-500 max-w-4xl mx-auto pb-24">
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between mb-6 pb-4 border-b border-gray-100">
-        <Button variant="ghost" className="gap-2 -ml-3 text-gray-500 hover:text-gray-900" onClick={() => navigate("/notes")}>
-          <ArrowLeft className="w-4 h-4" /> 
+        <Button variant="ghost" className="gap-2 -ml-3 text-gray-500 hover:text-gray-900" onClick={() => {
+          if (isDirtyRef.current) {
+            setIsLeaveDialogOpen(true);
+          } else {
+            navigate("/notes");
+          }
+        }}>
+          <ArrowLeft className="w-4 h-4" />
           <span>Kembali</span>
         </Button>
         <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
@@ -424,9 +482,22 @@ export function NoteDetailPage() {
           <Button variant="ghost" className="gap-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100" onClick={() => setIsDeleteDialogOpen(true)} title="Hapus Catatan">
             <Trash2 className="w-4 h-4" />
           </Button>
+          <span
+            className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-full border ${
+              isSaving
+                ? "text-gray-600 border-gray-200 bg-gray-50"
+                : isDirty
+                  ? "text-amber-800 border-amber-200 bg-amber-50"
+                  : "text-gray-600 border-gray-200 bg-white"
+            }`}
+            role="status"
+          >
+            <span className={`w-2 h-2 rounded-full ${isSaving ? "bg-gray-400 animate-pulse" : isDirty ? "bg-amber-500" : "bg-gray-900"}`} />
+            {isSaving ? "Menyimpan…" : isDirty ? "Belum tersimpan" : "Tersimpan"}
+          </span>
           <Button onClick={handleSave} className="gap-2 bg-gray-900 hover:bg-gray-800 text-white">
             <Save className="w-4 h-4" />
-            <span>{isSaving ? "Tersimpan" : "Simpan"}</span>
+            <span>{isSaving ? "Menyimpan…" : "Simpan"}</span>
           </Button>
         </div>
       </div>
@@ -485,7 +556,7 @@ export function NoteDetailPage() {
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => { setTitle(e.target.value); markDirty(); }}
               className="text-2xl sm:text-4xl font-bold tracking-tight text-gray-900 font-display bg-transparent border-none outline-none w-full placeholder:text-gray-300 focus:ring-0 p-0"
               placeholder="Judul Catatan"
               disabled={previewMode}
@@ -701,6 +772,7 @@ export function NoteDetailPage() {
                        value={rawQuote}
                        onValueChange={(next) => {
                          setRawQuote(next);
+                         markDirty();
                          if (quoteValidationError) setQuoteValidationError(null);
                        }}
                        variant="compact"
@@ -713,6 +785,7 @@ export function NoteDetailPage() {
                      value={rawQuote}
                      onChange={(e) => {
                        setRawQuote(e.target.value);
+                       markDirty();
                        if (quoteValidationError) setQuoteValidationError(null);
                      }}
                      className={`w-full min-h-[100px] py-2 px-3 text-sm leading-relaxed text-gray-700 bg-gray-50/50 border rounded-xl outline-none resize-y placeholder:text-gray-400 focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 focus:bg-white ${quoteValidationError && !rawQuote.trim() ? 'border-gray-900 ring-2 ring-gray-900/10' : 'border-gray-200'}`}
@@ -726,6 +799,7 @@ export function NoteDetailPage() {
                      value={referenceCitation}
                      onChange={(e) => {
                        setReferenceCitation(e.target.value);
+                       markDirty();
                        if (quoteValidationError) setQuoteValidationError(null);
                      }}
                      className={`w-full min-h-[100px] py-2 px-3 text-sm leading-relaxed text-gray-700 bg-gray-50/50 border rounded-xl outline-none resize-y placeholder:text-gray-400 focus:ring-2 focus:ring-gray-900/10 focus:border-gray-900 focus:bg-white ${quoteValidationError && !referenceCitation.trim() ? 'border-gray-900 ring-2 ring-gray-900/10' : 'border-gray-200'}`}
@@ -810,14 +884,14 @@ export function NoteDetailPage() {
                 <VoiceInputButton
                   targetRef={contentRef}
                   value={content}
-                  onValueChange={setContent}
+                  onValueChange={(next) => { setContent(next); markDirty(); }}
                   label="Dikte Refleksi"
                 />
               </div>
               <textarea
                 ref={contentRef}
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
+                onChange={(e) => { setContent(e.target.value); markDirty(); }}
                 className="w-full flex-1 min-h-[300px] py-2 text-base sm:text-lg leading-relaxed text-gray-700 bg-transparent border-none outline-none resize-none placeholder:text-gray-300 focus:ring-0 p-0 font-sans"
                 placeholder="Tuliskan pemikiran, kesimpulan, atau opini Anda sendiri di sini..."
               />
@@ -826,6 +900,15 @@ export function NoteDetailPage() {
         )}
       </div>
 
+      <ConfirmDialog
+        open={isLeaveDialogOpen}
+        onOpenChange={setIsLeaveDialogOpen}
+        title="Buang perubahan yang belum tersimpan?"
+        description="Catatan ini memiliki perubahan yang belum disimpan. Meninggalkan halaman akan membuang perubahan tersebut."
+        confirmLabel="Buang Perubahan"
+        cancelLabel="Tetap di Sini"
+        onConfirm={() => navigate("/notes")}
+      />
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
@@ -1003,8 +1086,15 @@ export function NoteDetailPage() {
           {generatedCards.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-gray-600 mb-4 text-sm">AI akan menganalisis catatan ini dan membuat 5-10 kartu tanya jawab untuk Anda pelajari.</p>
+              {generationError && !isGenerating && (
+                <div className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-left text-sm text-amber-900">
+                  <p className="font-semibold">Pembuatan kartu gagal</p>
+                  <p className="mt-1">{generationError}</p>
+                  <p className="text-xs mt-1">Tidak ada kartu yang dibuat atau disimpan.</p>
+                </div>
+              )}
               <Button onClick={handleGenerateCards} disabled={isGenerating} className="bg-gray-900 hover:bg-gray-800 text-white">
-                {isGenerating ? "Sedang Mengekstrak..." : "Mulai Buat Kartu"}
+                {isGenerating ? "Sedang Mengekstrak..." : generationError ? "Coba Lagi" : "Mulai Buat Kartu"}
               </Button>
             </div>
           ) : (

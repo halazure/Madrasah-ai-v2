@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react"
-import { fetchWithAuth, prepareSuggestTagsPayload, prepareZettelkastenPayload } from "../../lib/api"
+import { fetchAiWithRetry, prepareSuggestTagsPayload, prepareZettelkastenPayload } from "../../lib/api"
 import { Button } from "../../components/ui/Button"
 import { Plus, Sparkles, Filter, Zap, Search } from "lucide-react"
 import { useNotesStore } from "../../store/notesStore"
@@ -18,7 +18,14 @@ import { PageHeader } from "../../components/ui/PageHeader"
 export function NotesPage() {
   const notes = useNotesStore(state => state.notes)
   const folders = useNotesStore(state => state.folders)
-  const allTags = useNotesStore(state => state.tags)
+  const storedTags = useNotesStore(state => state.tags)
+  // L-2: sidebar hanya menampilkan tag yang benar-benar dipakai oleh
+  // setidaknya satu catatan. Tag yang tidak terpakai tidak dihapus dari
+  // data — hanya tidak ditampilkan sebagai label aktif.
+  const allTags = useMemo(() => {
+    const usedTagIds = new Set(notes.flatMap((n) => n.tags))
+    return storedTags.filter((t) => usedTagIds.has(t.id))
+  }, [storedTags, notes])
   const addNote = useNotesStore(state => state.addNote)
   const addFolder = useNotesStore(state => state.addFolder)
   const addToast = useToastStore(state => state.addToast)
@@ -190,7 +197,7 @@ export function NotesPage() {
     const toastId = addToast({ type: 'loading', message: 'AI sedang menganalisis saran tag...' });
     try {
       const { concepts } = useKnowledgeStore.getState();
-      const res = await fetchWithAuth("/api/ai/suggest-tags", {
+      const res = await fetchAiWithRetry("/api/ai/suggest-tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prepareSuggestTagsPayload(content, notes, concepts)),
@@ -229,7 +236,7 @@ export function NotesPage() {
     try {
       const { concepts, sourceFragments, relations } = useKnowledgeStore.getState();
 
-      const res = await fetchWithAuth("/api/ai/zettelkasten", {
+      const res = await fetchAiWithRetry("/api/ai/zettelkasten", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prepareZettelkastenPayload(prompt, notes, concepts, sourceFragments, relations)),

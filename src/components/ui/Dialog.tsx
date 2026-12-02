@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useEffect, useRef } from "react"
 import { cn } from "../../utils/cn"
 import { X } from "lucide-react"
 
@@ -9,7 +10,33 @@ interface DialogProps {
   maxWidthClass?: string
 }
 
+// L-1: tumpukan dialog yang sedang terbuka. Escape hanya menutup dialog
+// paling atas, sehingga dialog yang tertumpuk (mis. QuickAdd di atas
+// Command Palette) tertutup satu per satu, bukan sekaligus.
+const openDialogStack: Array<() => void> = []
+
 export function Dialog({ open, onOpenChange, children, maxWidthClass = "max-w-lg" }: DialogProps) {
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+
+  useEffect(() => {
+    if (!open) return
+    const close = () => onOpenChangeRef.current(false)
+    openDialogStack.push(close)
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && openDialogStack[openDialogStack.length - 1] === close) {
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown, true)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true)
+      const idx = openDialogStack.indexOf(close)
+      if (idx !== -1) openDialogStack.splice(idx, 1)
+    }
+  }, [open ])
+
   if (!open) return null;
 
   return (

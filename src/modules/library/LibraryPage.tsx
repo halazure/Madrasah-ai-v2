@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   Book,
   BookOpen,
   Bookmark,
@@ -27,6 +28,7 @@ import { useLibraryStore } from "../../store/libraryStore";
 import { useToastStore } from "../../store/toastStore";
 import { BookStatus } from "../../types";
 import {
+  findAllDuplicateBooks,
   findDuplicateBook,
   getMaterialTypeLabel,
   resolveInitialBookProgress,
@@ -51,6 +53,9 @@ export function LibraryPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<BookStatus | "all">("all");
+  // Dialog konfirmasi duplikat: menyimpan nilai openAfterSave yang diminta
+  // saat pengguna menekan Simpan / Simpan & Buka.
+  const [duplicateDialog, setDuplicateDialog] = useState<{ openAfterSave: boolean } | null>(null);
 
   const books = useLibraryStore((state) => state.books);
   const authors = useLibraryStore((state) => state.authors);
@@ -68,6 +73,15 @@ export function LibraryPage() {
       isbn: formValues.isbn,
     });
   }, [isAddOpen, books, authors, formValues.title, formValues.authorName, formValues.isbn]);
+
+  // Pratinjau non-destruktif: kelompok buku yang sudah tersimpan dan
+  // kemungkinan duplikat satu sama lain. Tidak menghapus atau menggabungkan
+  // apa pun; penggabungan memerlukan persetujuan terpisah.
+  const duplicateGroups = useMemo(
+    () => findAllDuplicateBooks(books, authors),
+    [books, authors]
+  );
+  const duplicateGroupCount = duplicateGroups.reduce((sum, g) => sum + g.length, 0);
 
   const resetAddForm = () => {
     setEntryMode("catalog");
@@ -98,7 +112,7 @@ export function LibraryPage() {
     }));
   };
 
-  const saveMaterial = (openAfterSave: boolean) => {
+  const saveMaterial = (openAfterSave: boolean, allowDuplicate = false) => {
     const validation = validateMaterialForm({
       title: formValues.title,
       totalPages: formValues.totalPages,
@@ -119,6 +133,13 @@ export function LibraryPage() {
         firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
         firstInvalid?.focus({ preventScroll: true });
       });
+      return;
+    }
+
+    // M-1: cegah penyimpanan duplikat tanpa pemberitahuan. Pemeriksaan ini
+    // adalah satu-satunya pintu simpan untuk alur katalog maupun manual.
+    if (!allowDuplicate && duplicateBook) {
+      setDuplicateDialog({ openAfterSave });
       return;
     }
 
@@ -251,6 +272,17 @@ export function LibraryPage() {
           </Button>
         }
       />
+
+      {duplicateGroups.length > 0 && (
+        <div className="flex items-start gap-3 p-3 rounded-2xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>
+            Terdeteksi {duplicateGroups.length} kelompok kemungkinan duplikat (
+            {duplicateGroupCount} buku) di Pustaka Anda. Data tidak diubah atau digabungkan
+            otomatis — periksa daftar dan putuskan sendiri buku mana yang dipertahankan.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-3 border-b border-gray-200 pb-4">
         <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl pl-3 pr-1 h-11 w-full focus-within:ring-2 focus-within:ring-gray-900 focus-within:border-transparent transition-all">
@@ -461,6 +493,95 @@ export function LibraryPage() {
             </div>
           </DialogFooter>
         </form>
+      </Dialog>
+
+      {/* M-1: Dialog konfirmasi duplikat */}
+      <Dialog
+        open={duplicateDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setDuplicateDialog(null);
+        }}
+        maxWidthClass="max-w-md"
+      >
+        <DialogHeader>
+          <DialogTitle>Duplikat terdeteksi</DialogTitle>
+        </DialogHeader>
+        <DialogContent className="space-y-3">
+          {duplicateBook && (
+            <>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                Materi serupa <strong className="text-gray-900">&ldquo;{duplicateBook.title}&rdquo;</strong>{" "}
+                sudah ada di Pustaka. Menyimpan lagi akan membuat dua salinan yang sama.
+              </p>
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs space-y-1">
+                <p className="font-semibold text-gray-900">Yang sudah ada</p>
+                <p className="text-gray-600">
+                  {duplicateBook.title} — {getAuthorName(duplicateBook.authorId)}
+                </p>
+                <p className="font-mono text-gray-500">
+                  {duplicateBook.isbn ? `ISBN ${duplicateBook.isbn}` : "Tanpa ISBN"}
+                  {duplicateBook.totalPages ? ` · ${duplicateBook.totalPages} hal` : ""}
+                  {` · ${getStatusLabel(duplicateBook.status)}`}
+                </p>
+                <p className="font-semibold text-gray-900 pt-2">Yang akan disimpan</p>
+                <p className="text-gray-600">
+                  {formValues.title.trim()} — {formValues.authorName.trim() || "Penulis tidak diketahui"}
+                </p>
+                <p className="font-mono text-gray-500">
+                  {formValues.isbn.trim() ? `ISBN ${formValues.isbn.trim()}` : "Tanpa ISBN"}
+                  {formValues.totalPages.trim() ? ` · ${formValues.totalPages.trim()} hal` : ""}
+                </p>
+                {duplicateBook.isbn &&
+                  formValues.isbn.trim() &&
+                  duplicateBook.isbn.replace(/[^0-9Xx]/g, "").toUpperCase() !==
+                    formValues.isbn.trim().replace(/[^0-9Xx]/g, "").toUpperCase() && (
+                    <p className="text-gray-600 pt-1">
+                      ISBN berbeda — kemungkinan ini edisi yang berbeda.
+                    </p>
+                  )}
+              </div>
+            </>
+          )}
+        </DialogContent>
+        <DialogFooter className="sm:justify-between">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setDuplicateDialog(null)}
+            className="w-full sm:w-auto min-h-[44px]"
+          >
+            Batal
+          </Button>
+          <div className="grid grid-cols-1 sm:flex sm:flex-row gap-2 w-full sm:w-auto">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (!duplicateBook) return;
+                const existingId = duplicateBook.id;
+                setDuplicateDialog(null);
+                resetAddForm();
+                setIsAddOpen(false);
+                navigate(`/library/${existingId}`);
+              }}
+              className="w-full sm:w-auto min-h-[44px] bg-white"
+            >
+              Buka yang Ada
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                if (!duplicateDialog) return;
+                const openAfterSave = duplicateDialog.openAfterSave;
+                setDuplicateDialog(null);
+                saveMaterial(openAfterSave, true);
+              }}
+              className="w-full sm:w-auto min-h-[44px] whitespace-nowrap"
+            >
+              Simpan sebagai Edisi Berbeda
+            </Button>
+          </div>
+        </DialogFooter>
       </Dialog>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { fetchWithAuth, prepareContentExcerpt } from "../../lib/api";
+import { AiRequestError, fetchAiWithRetry, prepareContentExcerpt } from "../../lib/api";
 import { useNavigate } from "react-router-dom";
 import { Plus, Search, BrainCircuit, Edit2, Trash2, Network, Sparkles, Zap, CheckCircle2, Save, ChevronDown } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/Dialog";
@@ -48,6 +48,8 @@ export function ConceptsPage() {
   const [isFlashcardOpen, setIsFlashcardOpen] = useState(false);
   const [selectedConceptForFc, setSelectedConceptForFc] = useState<Concept | null>(null);
   const [isGeneratingFc, setIsGeneratingFc] = useState(false);
+  // M-3: kegagalan pembuatan kartu disimpan sebagai error eksplisit.
+  const [fcGenerationError, setFcGenerationError] = useState<string | null>(null);
   const [generatedCards, setGeneratedCards] = useState<Array<{ front: string; back: string }>>([]);
   const [selectedDeckId, setSelectedDeckId] = useState<string>("");
   const [isSavedFc, setIsSavedFc] = useState(false);
@@ -185,11 +187,12 @@ export function ConceptsPage() {
     if (!selectedConceptForFc) return;
     setIsGeneratingFc(true);
     setGeneratedCards([]);
+    setFcGenerationError(null);
     setIsSavedFc(false);
     const toastId = addToast({ type: 'loading', message: 'AI sedang menyusun kartu flash dari konsep...' });
 
     try {
-      const res = await fetchWithAuth("/api/ai/generate-flashcards", {
+      const res = await fetchAiWithRetry("/api/ai/generate-flashcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: prepareContentExcerpt(selectedConceptForFc.name + "\n\n" + selectedConceptForFc.definition, 4800) }),
@@ -199,10 +202,14 @@ export function ConceptsPage() {
         setGeneratedCards(data.flashcards);
         updateToast(toastId, { type: 'success', message: `Berhasil membuat ${data.flashcards.length} kartu flash!` });
       } else {
+        setFcGenerationError(data.error || "Gagal membuat kartu flash. Periksa API key.");
         updateToast(toastId, { type: 'error', message: data.error || "Gagal membuat kartu flash. Periksa API key." });
       }
     } catch (err: any) {
       console.error(err);
+      setFcGenerationError(
+        err instanceof AiRequestError ? err.message : "Gagal menghubungkan ke layanan AI."
+      );
       updateToast(toastId, { type: 'error', message: "Gagal menghubungkan ke layanan AI." });
     } finally {
       setIsGeneratingFc(false);
@@ -337,7 +344,14 @@ export function ConceptsPage() {
             return (
               <div key={concept.id} className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm hover:border-gray-300 hover:shadow-md transition-all group relative flex flex-col h-full">
                 <div className="mb-3 space-y-1">
-                  <h3 className="font-semibold text-base text-gray-900 line-clamp-1 font-display">{concept.name}</h3>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(concept)}
+                    title="Buka detail konsep"
+                    className="block w-full text-left font-semibold text-base text-gray-900 line-clamp-1 font-display hover:text-gray-600 transition-colors cursor-pointer"
+                  >
+                    {concept.name}
+                  </button>
                   <MetadataRow
                     items={[
                       <span className={concept.evolutionStatus === 'mastered' ? "text-gray-900 font-semibold" : "text-gray-500"}>
@@ -548,8 +562,15 @@ export function ConceptsPage() {
                 <p className="text-gray-600 mb-4 text-sm">
                   AI akan menganalisis definisi konsep "{selectedConceptForFc?.name}" dan menghasilkan kartu Q&A otomatis.
                 </p>
+                {fcGenerationError && !isGeneratingFc && (
+                  <div className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-left text-sm text-amber-900">
+                    <p className="font-semibold">Pembuatan kartu gagal</p>
+                    <p className="mt-1">{fcGenerationError}</p>
+                    <p className="text-xs mt-1">Tidak ada kartu yang dibuat atau disimpan.</p>
+                  </div>
+                )}
                 <Button onClick={handleGenerateFlashcards} disabled={isGeneratingFc} className="bg-gray-900 hover:bg-gray-800 text-white">
-                  {isGeneratingFc ? "Sedang Mengekstrak..." : "Mulai Generate AI"}
+                  {isGeneratingFc ? "Sedang Mengekstrak..." : fcGenerationError ? "Coba Lagi" : "Mulai Generate AI"}
                 </Button>
               </div>
             ) : (

@@ -8,6 +8,7 @@ import {
   computeAuthorMatchScore,
   computeTitleMatchScore,
   deduplicateAndRankCandidates,
+  findAllDuplicateBooks,
   findDuplicateBook,
   formatLanguageLabel,
   inferLanguageFromIsbn,
@@ -157,6 +158,104 @@ test("detects duplicate books by ISBN or title+author and clamps initial progres
   assert.equal(resolveInitialBookProgress("reading", "42", 320), 42);
   assert.equal(resolveInitialBookProgress("reading", "999", 320), 320);
   assert.equal(resolveInitialBookProgress("owned", "42", 320), 0);
+});
+
+test("duplicate detection: case, spacing, ISBN variants, and different editions (M-1)", () => {
+  const authors: Author[] = [
+    { id: "a1", name: "James Clear", createdAt: 1, revision: 1, updatedAt: 1, syncStatus: "local_only" },
+    { id: "a2", name: "Penulis Dummy", createdAt: 1, revision: 1, updatedAt: 1, syncStatus: "local_only" },
+  ];
+  const base = {
+    authorId: "a1",
+    categoryId: null,
+    status: "owned" as const,
+    progress: 0,
+    createdAt: 1,
+    revision: 1,
+    updatedAt: 1,
+    syncStatus: "local_only" as const,
+  };
+  const books: Book[] = [
+    { ...base, id: "b1", title: "Atomic Habits", isbn: "9780735211292", totalPages: 320 },
+    { ...base, id: "b2", title: "FAT Buku Manual", authorId: "a2", isbn: undefined, totalPages: undefined },
+  ];
+
+  // Judul dan penulis identik.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "Atomic Habits", authorName: "James Clear" })?.id,
+    "b1"
+  );
+  // Perbedaan kapitalisasi.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "ATOMIC HABITS", authorName: "james clear" })?.id,
+    "b1"
+  );
+  // Spasi berlebih di awal, akhir, dan tengah.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "  Atomic   Habits  ", authorName: "  James  Clear " })?.id,
+    "b1"
+  );
+  // ISBN identik, termasuk varian dengan tanda hubung.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "Lain", isbn: "978-0735211292" })?.id,
+    "b1"
+  );
+  // Judul sama, penulis berbeda -> bukan duplikat.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "Atomic Habits", authorName: "John Clear" }),
+    null
+  );
+  // Judul sama, penulis sama, ISBN berbeda -> edisi berbeda, bukan duplikat.
+  assert.equal(
+    findDuplicateBook(books, authors, {
+      title: "Atomic Habits",
+      authorName: "James Clear",
+      isbn: "9781847941834",
+    }),
+    null
+  );
+  // ISBN ada pada input tapi kosong pada buku tersimpan -> cocok lewat judul+penulis.
+  assert.equal(
+    findDuplicateBook(books, authors, { title: "FAT Buku Manual", authorName: "Penulis Dummy" })?.id,
+    "b2"
+  );
+  // Metadata penulis kosong, judul sama -> cocok lewat judul.
+  assert.equal(findDuplicateBook(books, authors, { title: "FAT Buku Manual" })?.id, "b2");
+  // Judul terlalu pendek -> bukan duplikat.
+  assert.equal(findDuplicateBook(books, authors, { title: "A" }), null);
+});
+
+test("findAllDuplicateBooks groups existing duplicates without mutating data (M-1)", () => {
+  const authors: Author[] = [
+    { id: "a1", name: "James Clear", createdAt: 1, revision: 1, updatedAt: 1, syncStatus: "local_only" },
+  ];
+  const base = {
+    authorId: "a1",
+    categoryId: null,
+    status: "owned" as const,
+    progress: 0,
+    createdAt: 1,
+    revision: 1,
+    updatedAt: 1,
+    syncStatus: "local_only" as const,
+  };
+  const books: Book[] = [
+    { ...base, id: "b1", title: "Atomic Habits", isbn: "9780735211292", totalPages: 320 },
+    { ...base, id: "b2", title: "atomic habits", isbn: "9780735211292", totalPages: 320 },
+    { ...base, id: "b3", title: "Atomic Habits", isbn: "9781847941834", totalPages: 320 },
+    { ...base, id: "b4", title: "Buku Lain", isbn: undefined, totalPages: undefined },
+  ];
+
+  const groups = findAllDuplicateBooks(books, authors);
+  // b1 dan b2 satu kelompok; b3 (ISBN berbeda = edisi berbeda) dan b4 tidak masuk.
+  assert.equal(groups.length, 1);
+  assert.deepEqual(
+    groups[0].map((b) => b.id).sort(),
+    ["b1", "b2"]
+  );
+  // Data asli tidak berubah.
+  assert.equal(books.length, 4);
+  assert.equal(findAllDuplicateBooks([], authors).length, 0);
 });
 
 test("candidate application clears stale attributes and form validation catches broken inputs", () => {
