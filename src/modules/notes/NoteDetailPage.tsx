@@ -105,6 +105,7 @@ export function NoteDetailPage() {
   };
   const [previewMode, setPreviewMode] = useState(false);
   const [quoteValidationError, setQuoteValidationError] = useState<string | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
   const rawQuoteRef = useRef<HTMLTextAreaElement>(null);
   const citationRef = useRef<HTMLTextAreaElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
@@ -255,12 +256,19 @@ export function NoteDetailPage() {
     }
   };
 
-  const handleSave = () => {
-    if ((rawQuote.trim() && !referenceCitation.trim()) || (!rawQuote.trim() && referenceCitation.trim())) {
+  const handleSave = async () => {
+    // W-2: simpan nilai yang sedang tampil di layar. Nilai DOM (ref) adalah
+    // kebenaran terakhir yang dilihat pengguna; state React dipakai bila
+    // kolom tidak sedang dirender (mis. mode pratinjau).
+    const nextTitle = titleRef.current?.value ?? title;
+    const nextContent = contentRef.current?.value ?? content;
+    const nextRawQuote = rawQuoteRef.current?.value ?? rawQuote;
+    const nextCitation = citationRef.current?.value ?? referenceCitation;
+    if ((nextRawQuote.trim() && !nextCitation.trim()) || (!nextRawQuote.trim() && nextCitation.trim())) {
       const msg = "Kutipan Mentah dan Sumber Referensi wajib diisi berpasangan untuk menjaga jejak epistemologis.";
       setQuoteValidationError(msg);
       addToast({ type: 'error', message: msg });
-      if (!rawQuote.trim()) {
+      if (!nextRawQuote.trim()) {
         rawQuoteRef.current?.focus();
       } else {
         citationRef.current?.focus();
@@ -269,28 +277,48 @@ export function NoteDetailPage() {
     }
     setQuoteValidationError(null);
     setIsSaving(true);
-    updateNote(note.id, { 
-      title, 
-      content,
-      rawQuote,
-      referenceCitation, 
-      type, 
-      status, 
-      folderId,
-      tags: noteTags,
-      epistemicDomain: epistemicDomain ? epistemicDomain as EpistemicDomain : undefined
-    });
-    
-    // Index for semantic search
+    try {
+      // W-2: tunggu flush persist (IndexedDB) commit SEBELUM menampilkan
+      // "Tersimpan" dan membersihkan penanda kotor. Tanpa await ini, toast
+      // sukses muncul padahal tulis asinkron belum tentu mendarat — reload
+      // segera setelah simpan dapat membaca snapshot lama. Bila flush
+      // gagal, draf tetap ditandai kotor dan pengguna diperingatkan.
+      await updateNote(note.id, {
+        title: nextTitle,
+        content: nextContent,
+        rawQuote: nextRawQuote,
+        referenceCitation: nextCitation,
+        type,
+        status,
+        folderId,
+        tags: noteTags,
+        epistemicDomain: epistemicDomain ? epistemicDomain as EpistemicDomain : undefined
+      });
+    } catch (err) {
+      console.error('Gagal menyimpan catatan:', err);
+      addToast({ type: 'error', message: 'Gagal menyimpan catatan. Perubahan belum tersimpan — coba lagi.' });
+      setIsSaving(false);
+      return;
+    }
+
+    // Index untuk pencarian semantik — SETELAH simpan commit, agar tulis
+    // embedding yang mendarat detik kemudian mengantre di belakang simpan
+    // dan tidak pernah mendahului/menimpa nilai yang baru disimpan.
     useNotesStore.getState().indexNote(note.id);
     clearDirty();
     addToast({ type: 'success', message: 'Catatan tersimpan.' });
-    
-    setTimeout(() => setIsSaving(false), 500); 
+
+    setTimeout(() => setIsSaving(false), 500);
   };
 
-  const handleDelete = () => {
-    deleteNote(note.id);
+  const handleDelete = async () => {
+    // W-2 (keluarga yang sama): tunggu hapus commit sebelum pindah halaman,
+    // agar reload segera setelah hapus tidak menghidupkan kembali catatan.
+    try {
+      await deleteNote(note.id);
+    } catch (err) {
+      console.error('Gagal menghapus catatan:', err);
+    }
     navigate("/notes");
   };
   
@@ -554,6 +582,7 @@ export function NoteDetailPage() {
               </div>
             )}
             <input
+              ref={titleRef}
               type="text"
               value={title}
               onChange={(e) => { setTitle(e.target.value); markDirty(); }}
