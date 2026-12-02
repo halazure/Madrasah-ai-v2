@@ -66,6 +66,7 @@ export function WritingDetailPage() {
   const [isLiteraryExportOpen, setIsLiteraryExportOpen] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<{ tags: string[], icon: string } | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
   const addTag = useNotesStore(state => state.addTag);
@@ -113,6 +114,27 @@ export function WritingDetailPage() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isDirty]);
 
+  // W-1: SEMUA hook harus berada di atas early return `if (!draft)`.
+  // Sebelumnya useEffect klik-di-luar berada di bawah early return, sehingga
+  // pada load penuh (draft belum terhidrasi -> 48 hook, lalu draft ada ->
+  // 49 hook) React melempar "Rendered more hooks than during the previous
+  // render" (di production tampil sebagai minified error #310) dan halaman
+  // editor crash. Navigasi SPA tidak crash karena draft sudah ada sejak
+  // render pertama sehingga jumlah hook stabil.
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    if (isExportMenuOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isExportMenuOpen]);
+
   if (!draft) {
     return (
       <div className="flex flex-col items-center justify-center h-full space-y-4 py-20 text-center">
@@ -124,21 +146,36 @@ export function WritingDetailPage() {
     );
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    // W-2: simpan nilai yang sedang tampil di layar (nilai DOM via ref,
+    // fallback ke state bila kolom tidak dirender) dan tunggu flush persist
+    // (IndexedDB) commit SEBELUM membersihkan penanda kotor. Tanpa await
+    // ini, status "Tersimpan" tampil padahal tulis asinkron belum tentu
+    // mendarat — reload segera setelah simpan dapat membaca snapshot lama.
+    const nextTitle = titleRef.current?.value ?? title;
+    const nextContent = contentRef.current?.value ?? content;
     setIsSaving(true);
-    updateDraft(draft.id, { title, content, status });
-    
+    try {
+      await updateDraft(draft.id, { title: nextTitle, content: nextContent, status });
+    } catch (err) {
+      console.error('Gagal menyimpan draf:', err);
+      addToast({ type: 'error', message: 'Gagal menyimpan draf. Perubahan belum tersimpan — coba lagi.' });
+      setIsSaving(false);
+      return;
+    }
+
     // Auto-link any detected entities in draft
     try {
-      autoLinkSingleEntity(draft.id, `${title}\n${content}`, 'writing', title || 'Draf');
+      autoLinkSingleEntity(draft.id, `${nextTitle}\n${nextContent}`, 'writing', nextTitle || 'Draf');
     } catch (e) {
       console.warn('Draft auto-link warning:', e);
     }
 
-    // Index for semantic search
+    // Index untuk pencarian semantik — SETELAH simpan commit, agar tulis
+    // embedding yang mendarat detik kemudian mengantre di belakang simpan.
     useWritingStore.getState().indexDraft(draft.id);
-    clearDirty();;
-    
+    clearDirty();
+
     setTimeout(() => setIsSaving(false), 500);
   };
 
@@ -185,24 +222,15 @@ export function WritingDetailPage() {
     setAiSuggestions(null);
   };
 
-  const handleDelete = () => {
-    deleteDraft(draft.id);
+  const handleDelete = async () => {
+    // W-2 (keluarga yang sama): tunggu hapus commit sebelum pindah halaman.
+    try {
+      await deleteDraft(draft.id);
+    } catch (err) {
+      console.error('Gagal menghapus draf:', err);
+    }
     navigate("/writing");
   };
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setIsExportMenuOpen(false);
-      }
-    };
-    if (isExportMenuOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [isExportMenuOpen]);
 
   // WS-F: builder diekstrak ke src/utils/writingExport.ts (teruji unit).
   const generateMarkdownWithFrontmatter = () =>
@@ -444,6 +472,7 @@ export function WritingDetailPage() {
                 </div>
               )}
               <input
+                ref={titleRef}
                 type="text"
                 value={title}
                 onChange={(e) => { setTitle(e.target.value); markDirty(); }}

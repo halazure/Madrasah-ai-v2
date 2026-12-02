@@ -36,7 +36,7 @@
 ### 1. Sisi Klien (Frontend Client)
 Aplikasi klien dibangun menggunakan **React 18+** dan dikompilasi menggunakan **Vite 6**. Seluruh pengelolaan status aplikasi (*global state*) dikonsolidasikan menggunakan **Zustand**. Keuntungan pola ini adalah:
 - **Keringanan & Kepatuhan**: Zustand tidak memerlukan pembungkus *Provider* berlebih, meminimalkan rendering ulang yang tidak perlu.
-- **Ketahanan Penyimpanan Luring (IndexedDB Multi-Store Registry)**: Data disimpan secara lokal di peramban menggunakan IndexedDB (didukung `localforage` dengan 8 *object store* terisolasi dalam database `madrasah_db`), lengkap dengan registri terpusat untuk diagnostik kuota, proteksi *Persistent Storage*, dan ekspor/impor cadangan JSON terpadu (v2 + fallback v1).
+- **Ketahanan Penyimpanan Luring (IndexedDB Multi-Store Registry)**: Data disimpan secara lokal di peramban menggunakan IndexedDB (didukung `localforage` dengan 8 *object store* terisolasi dalam database `madrasah_db`), lengkap dengan registri terpusat untuk diagnostik kuota, proteksi *Persistent Storage*, dan ekspor/impor cadangan JSON terpadu (v2 + fallback v1). Penulisan persist diserialisasi per store (`src/store/persistWriteQueue.ts`, W-2): tulis asinkron commit sesuai urutan penerbitan sehingga tulis lama yang lambat tidak dapat menimpa simpan yang lebih baru; `updateNote`/`updateDraft`/`deleteNote`/`deleteDraft` mengembalikan promise tulisnya, dan editor menunggu promise itu commit sebelum menampilkan "Tersimpan".
 - **Zero-Config Workspace**: Aplikasi langsung siap digunakan melalui layar sambutan lokal instan tanpa memerlukan akun cloud maupun kunci API Firebase.
 - **Ergonomi Sentuh & Responsivitas**: Dilengkapi dengan hook penanganan gesture sentuh dan bilah tab gulir bebas hambatan (`no-scrollbar`).
 - **Ketahanan Fatal & Notifikasi (Resilience & Toast)**: Dilengkapi dengan `ErrorBoundary` level akar dan pencegat kejadian *runtime* global via pustaka *toast* `sonner` untuk menampilkan jejak *error* transparan kepada pengguna tanpa memecah konsol peramban secara sunyi.
@@ -103,6 +103,7 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
     │   ├── curriculumStore.ts# Jalur belajar, fase, dan kompetensi
     │   ├── graphStore.ts     # Status visualisasi dan filter graf
     │   ├── indexedDbStorage.ts # Registri 8 object store `madrasah_db`, backup JSON v2, & diagnostik kuota
+    │   ├── persistWriteQueue.ts # Serialisasi tulis persist per store (W-2) + `flush()` (+ persistWriteQueue.test.ts, persistDurability.test.ts)
     │   ├── knowledgeStore.ts # Konsep atomik, fragmen sumber, dan relasi
     │   ├── libraryStore.ts   # Pustaka buku/kitab/artikel/modul, penulis, kategori, & log baca
     │   ├── notesStore.ts     # Catatan Zettelkasten, folder, tag (UUID kanonis), dan indeks semantik
@@ -159,7 +160,7 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
 | **Pencarian Lokal** | Transformers.js (`@xenova/transformers`), model `Xenova/multilingual-e5-small` (~129 MB, unduhan sekali lalu cache) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. Prefix wajib `query: `/`passage: `; threshold 0,82 (dikalibrasi benchmark Des 2026: NDCG@5 0,941 vs MiniLM 0,664). Setiap embedding menyimpan `embeddingModel`; vektor model lama dianggap belum terindeks dan diindeks ulang via tombol Indeks Ulang Data. |
 | **Server Samping** | Express.js & `tsx` | Melayani 12 endpoint API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
 | **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`. |
-| **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, integritas lintas-store, dan utilitas dikte suara. |
+| **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, integritas lintas-store, utilitas dikte suara, dan durabilitas simpan persist (W-2: simpan cepat & hapus segera). |
 
 ---
 
