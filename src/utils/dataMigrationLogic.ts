@@ -1,4 +1,5 @@
 import type { Draft, Note, Relation, SourceFragment } from '../types';
+import { EMBEDDING_MODEL_ID } from '../lib/semanticSearch';
 
 export interface FragmentCreationInput {
   noteId: string;
@@ -41,13 +42,19 @@ export interface SemanticCoverageSummary {
   allDraftIds: string[];
 }
 
-export function hasValidEmbedding(embedding?: number[] | null): boolean {
-  return Array.isArray(embedding) && embedding.length > 0;
+/**
+ * Embedding hanya valid bila dihasilkan oleh model aktif (EMBEDDING_MODEL_ID).
+ * Vektor model lama (mis. MiniLM pra-migrasi e5, tanpa penanda model) dianggap
+ * belum terindeks sehingga alur Reindex di Pengaturan mengindeks ulang —
+ * embedding antar-model tidak boleh dicampur.
+ */
+export function hasValidEmbedding(embedding?: number[] | null, embeddingModel?: string | null): boolean {
+  return Array.isArray(embedding) && embedding.length > 0 && embeddingModel === EMBEDDING_MODEL_ID;
 }
 
 export function computeSemanticCoverage(
-  notes: Pick<Note, 'id' | 'embedding'>[],
-  drafts: Pick<Draft, 'id' | 'embedding'>[]
+  notes: Pick<Note, 'id' | 'embedding' | 'embeddingModel'>[],
+  drafts: Pick<Draft, 'id' | 'embedding' | 'embeddingModel'>[]
 ): SemanticCoverageSummary {
   const unindexedNoteIds: string[] = [];
   const allNoteIds: string[] = [];
@@ -55,7 +62,7 @@ export function computeSemanticCoverage(
 
   for (const n of notes) {
     allNoteIds.push(n.id);
-    if (hasValidEmbedding(n.embedding)) {
+    if (hasValidEmbedding(n.embedding, n.embeddingModel)) {
       indexedNotes++;
     } else {
       unindexedNoteIds.push(n.id);
@@ -68,7 +75,7 @@ export function computeSemanticCoverage(
 
   for (const d of drafts) {
     allDraftIds.push(d.id);
-    if (hasValidEmbedding(d.embedding)) {
+    if (hasValidEmbedding(d.embedding, d.embeddingModel)) {
       indexedDrafts++;
     } else {
       unindexedDraftIds.push(d.id);

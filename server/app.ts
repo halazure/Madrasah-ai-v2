@@ -395,7 +395,14 @@ let cachedApiKey = "";
 function getGeminiClient(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY belum dikonfigurasi. Periksa pengaturan di Settings > Secrets.");
+    // Error konfigurasi bertipe (M-2): bukan error sementara — klien tidak
+    // boleh me-retry, dan respons membawa code/retryable agar UI dapat
+    // membedakannya dari gangguan Gemini.
+    throw new AiRequestError(
+      "config",
+      500,
+      "GEMINI_API_KEY belum dikonfigurasi. Periksa pengaturan di Settings > Secrets."
+    );
   }
   if (!genAIClient || cachedApiKey !== apiKey) {
     cachedApiKey = apiKey;
@@ -469,6 +476,8 @@ function isTimeoutOrAbortError(err: any): boolean {
 }
 
 function isTransientError(err: any): boolean {
+  // Error konfigurasi (mis. kunci belum diatur) bukan gangguan sementara.
+  if (err?.code === "config") return false;
   const msg = String(err?.message || err || "");
   return (
     err?.status === 503 ||
@@ -734,10 +743,11 @@ const apiLimiter = rateLimit({
     message: { error: "Terlalu banyak permintaan ke AI. Silakan tunggu beberapa saat." }
   });
 
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ limit: '50mb', extended: true }));
-  app.use("/api/", apiLimiter);
-  app.use("/api/ai/", aiLimiter);
+  // Batas ukuran body JSON 15 MB: cukup untuk payload audio voice-dictation
+  // (maks 10 MB mentah → ~13,4 MB base64) dengan ruang tambahan, dan jauh
+  // lebih kecil dari 50 MB sebelumnya (SEC-09 — mitigasi DoS via body besar).
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
   // Logging middleware for audit trail
   app.use((req, res, next) => {
@@ -748,6 +758,13 @@ const apiLimiter = rateLimit({
   });
 
 const apiRouter = express.Router();
+
+// SEC-02: rate limiter dipasang pada router (bukan pada prefix /api) agar
+// berlaku untuk kedua mount router (/api dan /) — mount root sebelumnya
+// melewati limiter sepenuhnya. Mount ganda dipertahankan untuk kompatibilitas
+// rewrite serverless (lihat komentar di bawah).
+apiRouter.use(apiLimiter);
+apiRouter.use("/ai/", aiLimiter);
 
 // Health check endpoint for deployment monitoring (Vercel / Cloud Run / Docker)
 apiRouter.get("/health", (req, res) => {
@@ -800,6 +817,7 @@ Tugas:
 Aturan:
 - Bahasa Indonesia Markdown ringkas dan analitis (maksimal ~350 kata, tanpa basa-basi).
 - Kutip judul catatan/sumber persis bila merujuk.
+- Jangan menilai benar-salah pendapat keagamaan. Bedakan kutipan (dengan sumber persis) dari penjelasan dan interpretasi Anda; tandai kesimpulan sebagai usulan AI, bukan putusan.
 Konteks: ${JSON.stringify(ctx)}`;
 
       const text = await executeAIRequest({
@@ -969,6 +987,12 @@ Buat 5-7 pasang Q&A active recall berbahasa Indonesia dalam JSON:
       const cleanCorrect = compactText(correctAnswer, 800);
       const cleanUser = compactText(userAnswer, 800);
 
+      // SEC-06: validasi input kosong sebelum memanggil Gemini — tanpa ini
+      // payload kosong diteruskan ke model dan menghabiskan kuota.
+      if (!cleanQuestion || !cleanCorrect || !cleanUser) {
+        return res.status(400).json({ error: "Pertanyaan, jawaban benar, dan jawaban pengguna wajib diisi." });
+      }
+
       const cacheKey = getCacheKey("grade-flashcard", {
         q: cleanQuestion,
         a: cleanCorrect,
@@ -1059,7 +1083,8 @@ Kembalikan HANYA objek JSON valid berbentuk:
 }
 Aturan:
 - Tepat 3 fase berurutan (1: Fondasi, 2: Metode & Praktik, 3: Sintesis Terapan).
-- Tiap fase berisi 3-4 kompetensi terukur dan ringkas.`;
+- Tiap fase berisi 3-4 kompetensi terukur dan ringkas.
+- Jangan menilai benar-salah pendapat keagamaan. Bila topik menyangkut akidah/fiqih/tasawuf, sertakan rujukan kitab/sumber pada deskripsi kompetensi bila diketahui; bila tidak diketahui, tulis "rujukan perlu dilengkapi pengguna" — jangan mengarang rujukan.`;
 
       const text = await executeAIRequest({
         systemInstruction,
@@ -1276,7 +1301,9 @@ Aturan:
       }
     } catch (error: any) {
       console.error("AI Audio Transcription Error:", error);
-      return res.status(500).json({ error: error.message || "Gagal menyalin audio." });
+      // Respons bertipe agar klien dapat membedakan error konfigurasi
+      // (code "config", tidak retryable) dari gangguan sementara.
+      return sendAIError(res, error, "Gagal menyalin audio.");
     }
   });
 
@@ -2685,13 +2712,8 @@ ATURAN KETAT:
       }
 
       // WS-F: tolak target jaringan privat/lokal (SSRF) — perlindungan yang
-      // sama dengan yang dipakai /api/ai/url-metadata.
-      try {
-        await verifyHostnameNotPrivate(targetUrl);
-      } catch (err: any) {
-        return res.status(400).json({ error: err.message || "Tautan webhook tidak diizinkan." });
-      }
-
+      // sama dengan yang dipakai /api/ai/url-metadata. Verifikasi dijalankan
+      // di dalam loop pengiriman (per hop redirect), termasuk hop pertama.
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "User-Agent": "Madrasah-PKOS-Publishing-Agent/1.0",
@@ -2705,18 +2727,74 @@ ATURAN KETAT:
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 sec timeout
 
+      // SEC-01: ikuti redirect secara manual (maks 3 hop) dan verifikasi ulang
+      // setiap hop dengan SSRF guard — fetch default akan mengikuti redirect
+      // tanpa pemeriksaan apa pun. SEC-05: batasi body respons 512 KB.
+      const MAX_WEBHOOK_REDIRECTS = 3;
+      const MAX_WEBHOOK_RESPONSE_BYTES = 512 * 1024;
+      let currentUrl = targetUrl;
+      let response: Response | null = null;
       try {
-        const response = await fetch(targetUrl, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload || {}),
-          signal: controller.signal,
-        });
+        for (let hop = 0; hop <= MAX_WEBHOOK_REDIRECTS; hop++) {
+          try {
+            await verifyHostnameNotPrivate(currentUrl);
+          } catch (err: any) {
+            clearTimeout(timeoutId);
+            return res.status(400).json({ error: err.message || "Tautan webhook tidak diizinkan." });
+          }
+          response = await fetch(currentUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(payload || {}),
+            signal: controller.signal,
+            redirect: "manual",
+          });
+          if (response.status >= 300 && response.status < 400) {
+            const location = response.headers.get("location");
+            if (!location || hop === MAX_WEBHOOK_REDIRECTS) {
+              clearTimeout(timeoutId);
+              return res.status(502).json({ error: "Terlalu banyak pengalihan dari endpoint webhook." });
+            }
+            currentUrl = new URL(location, currentUrl).toString();
+            continue;
+          }
+          break;
+        }
         clearTimeout(timeoutId);
+        if (!response) {
+          return res.status(502).json({ error: "Gagal menghubungi endpoint webhook." });
+        }
 
         let responseText = "";
         try {
-          responseText = await response.text();
+          const reader = response.body?.getReader();
+          if (reader) {
+            const chunks: Uint8Array[] = [];
+            let totalRead = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) {
+                totalRead += value.byteLength;
+                chunks.push(value);
+                if (totalRead >= MAX_WEBHOOK_RESPONSE_BYTES) {
+                  reader.cancel().catch(() => {});
+                  break;
+                }
+              }
+            }
+            const combined = new Uint8Array(Math.min(totalRead, MAX_WEBHOOK_RESPONSE_BYTES));
+            let offset = 0;
+            for (const chunk of chunks) {
+              const remaining = combined.length - offset;
+              if (remaining <= 0) break;
+              combined.set(chunk.subarray(0, remaining), offset);
+              offset += chunk.byteLength;
+            }
+            responseText = new TextDecoder().decode(combined);
+          } else {
+            responseText = await response.text();
+          }
         } catch {
           responseText = "";
         }
@@ -2757,6 +2835,15 @@ ATURAN KETAT:
 // Mount apiRouter on both /api (standard relative calls) and / (serverless rewrites)
 app.use("/api", apiRouter);
 app.use(apiRouter);
+
+// SEC-10: jalur API yang tidak dikenal mengembalikan JSON 404, bukan halaman
+// HTML default Express.
+app.use((req, res, next) => {
+  if (req.path.startsWith("/api/") || req.path.startsWith("/ai/") || req.path === "/health") {
+    return res.status(404).json({ error: "Endpoint tidak ditemukan." });
+  }
+  next();
+});
 
 // Global error handler for API routes to prevent HTML error responses
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {

@@ -146,6 +146,10 @@ export interface Note extends SyncMetadata {
   folderId: UUID | null;
   tags: UUID[];
   embedding?: number[];
+  // Model yang menghasilkan `embedding` (EMBEDDING_MODEL_ID). Wajib cocok
+  // agar embedding dianggap valid — vektor model lama tidak boleh dipakai
+  // untuk pencarian model baru; lihat hasValidEmbedding.
+  embeddingModel?: string;
   icon?: string;
   epistemicDomain?: EpistemicDomain;
   createdAt: number;
@@ -222,6 +226,8 @@ export interface Draft extends SyncMetadata {
   content: string;
   status: WritingStatus;
   embedding?: number[];
+  // Model yang menghasilkan `embedding` — lihat catatan pada Note.
+  embeddingModel?: string;
   icon?: string;
   tags?: string[];
   createdAt: number;

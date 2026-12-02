@@ -156,7 +156,7 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
 | **Manajemen Status** | Zustand 5 | Ringan tanpa boilerplate berlebih, terintegrasi penuh dengan registri 8 *object store* **IndexedDB** (`localforage`) serta kaskade pembersihan relasi terpadu. |
 | **PWA & Luring** | `vite-plugin-pwa` (Workbox) | Sumber tunggal konfigurasi manifes & service worker produksi (`devOptions.enabled: false` agar aman dari cache basi saat pengembangan). |
 | **Visualisasi & Math**| D3.js, Recharts, KaTeX | D3.js untuk Graf Pengetahuan interaktif (disanitasi referensial); Recharts untuk analitik; KaTeX untuk notasi ilmiah/matematika. |
-| **Pencarian Lokal** | Transformers.js (`@xenova/transformers`) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. |
+| **Pencarian Lokal** | Transformers.js (`@xenova/transformers`), model `Xenova/multilingual-e5-small` (~129 MB, unduhan sekali lalu cache) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. Prefix wajib `query: `/`passage: `; threshold 0,82 (dikalibrasi benchmark Des 2026: NDCG@5 0,941 vs MiniLM 0,664). Setiap embedding menyimpan `embeddingModel`; vektor model lama dianggap belum terindeks dan diindeks ulang via tombol Indeks Ulang Data. |
 | **Server Samping** | Express.js & `tsx` | Melayani 12 endpoint API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
 | **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`. |
 | **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, integritas lintas-store, dan utilitas dikte suara. |

@@ -31,6 +31,34 @@ test("retry delay grows exponentially with jitter (M-2, M-3)", () => {
   assert.ok(d >= 700 && d < 1000);
 });
 
+test("error classification distinguishes config errors from transient 500s (M-2, final)", () => {
+  // Kunci belum dikonfigurasi: bukan sementara, tidak boleh di-retry.
+  assert.deepEqual(
+    classifyAiFailure(500, "GEMINI_API_KEY belum dikonfigurasi. Periksa pengaturan di Settings > Secrets."),
+    { kind: "config", retryable: false }
+  );
+  assert.deepEqual(classifyAiFailure(null, "GEMINI_API_KEY belum dikonfigurasi."), {
+    kind: "config",
+    retryable: false,
+  });
+  // 500 dengan sinyal beban berlebih tetap dianggap sementara.
+  assert.deepEqual(classifyAiFailure(500, "overloaded"), { kind: "transient", retryable: true });
+  assert.deepEqual(classifyAiFailure(500, "Service UNAVAILABLE"), {
+    kind: "transient",
+    retryable: true,
+  });
+  // 500 generik tanpa sinyal beban: tidak di-retry membabi buta.
+  assert.deepEqual(classifyAiFailure(500, "Internal error"), {
+    kind: "unknown",
+    retryable: false,
+  });
+  // AiRequestError config membawa retryable=false secara default.
+  const config = new AiRequestError("config", 500, "GEMINI_API_KEY belum dikonfigurasi.");
+  assert.equal(config.code, "config");
+  assert.equal(config.status, 500);
+  assert.equal(config.retryable, false);
+});
+
 test("error classification distinguishes transient, quota, timeout, auth, permanent (M-2, M-3)", () => {
   assert.deepEqual(classifyAiFailure(503, "overloaded"), { kind: "transient", retryable: true });
   assert.deepEqual(classifyAiFailure(429, "RESOURCE_EXHAUSTED"), { kind: "quota", retryable: true });
