@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { Button } from "../../components/ui/Button"
 import { PageHeader } from "../../components/ui/PageHeader"
 import { MetadataRow } from "../../components/ui/MetadataRow"
-import { Search, Network, Maximize, List, Book, FileText, Briefcase, PenTool, Hash, X, ArrowRight, User, Sparkles, Quote } from "lucide-react"
+import { Search, Network, Maximize, List, Book, FileText, Briefcase, PenTool, Hash, X, ArrowRight, User, Sparkles, Quote, Scan } from "lucide-react"
 import * as d3 from "d3"
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph"
 import { useNotesStore } from "../../store/notesStore"
@@ -33,11 +33,146 @@ function getNodeTypeLabel(type: string): string {
   }
 }
 
+/** Datum simulasi D3 — Node/Edge store diperkaya posisi & kecepatan simulasi. */
+interface GraphNodeDatum extends d3.SimulationNodeDatum {
+  id: string
+  label: string
+  type: string
+}
+
+interface GraphLinkDatum extends d3.SimulationLinkDatum<GraphNodeDatum> {
+  id: string
+  label?: string
+  createdBy?: string
+  verifiedBySystem?: boolean
+  confidenceScore?: number
+}
+
+/** Radius lingkaran simpul per tipe (konsep lebih besar). */
+const NODE_RADIUS: Record<string, number> = { concept: 24 }
+const DEFAULT_NODE_RADIUS = 18
+function nodeRadiusOf(d: GraphNodeDatum): number {
+  return NODE_RADIUS[d.type] ?? DEFAULT_NODE_RADIUS
+}
+
+/** Warna isi lingkaran simpul (palet slate, sesuai AGENTS.md §1). */
+const NODE_FILL: Record<string, string> = {
+  note: '#111827',
+  project: '#1f2937',
+  writing: '#374151',
+  book: '#4b5563',
+  concept: '#6b7280',
+  source_fragment: '#71717a',
+  author: '#9ca3af',
+}
+
+/** Label simpul hanya tampil penuh bila zoom >= ambang ini (atau simpul penting). */
+const LABEL_ZOOM_THRESHOLD = 0.85
+/** Label sisi hanya tampil bila zoom >= ambang ini. */
+const EDGE_LABEL_ZOOM_THRESHOLD = 1.1
+
+const LABEL_FONT = '500 12px Inter, sans-serif'
+
+/** Teks label yang tampil (dipotong 20 karakter seperti sebelumnya). */
+function displayLabel(d: GraphNodeDatum): string {
+  return d.label.length > 20 ? d.label.substring(0, 20) + '...' : d.label
+}
+
+const labelWidthCache = new Map<string, number>()
+let measureContext: CanvasRenderingContext2D | null = null
+/** Lebar label dalam px (diukur dengan canvas agar tabrakan label akurat). */
+function measureLabelWidth(text: string, font: string = LABEL_FONT): number {
+  const key = `${font}|${text}`
+  const cached = labelWidthCache.get(key)
+  if (cached !== undefined) return cached
+  if (measureContext === null) {
+    measureContext = document.createElement('canvas').getContext('2d')
+  }
+  let width = text.length * 7
+  if (measureContext) {
+    measureContext.font = font
+    width = Math.ceil(measureContext.measureText(text).width)
+  }
+  labelWidthCache.set(key, width)
+  return width
+}
+
+/**
+ * Force kustom pemisah label: tiap label diperlakukan sebagai kotak
+ * (tengah di bawah simpul, selebar teksnya) dan pasangan kotak yang
+ * bertumpuk didorong menjauh sepanjang sumbu penetrasi terkecil.
+ * Ini yang mencegah label saling bertumpuk — forceCollide biasa hanya
+ * mengenal lingkaran simpul dan buta terhadap lebar teks label.
+ */
+function createLabelSeparationForce(
+  nodes: GraphNodeDatum[]
+): d3.Force<GraphNodeDatum, GraphLinkDatum> {
+  interface LabelBox { x: number; y: number; w: number; h: number; node: GraphNodeDatum }
+  const boxes: LabelBox[] = []
+  const force = (alpha: number): void => {
+    for (let i = 0; i < nodes.length; i++) {
+      const d = nodes[i]
+      boxes[i] = {
+        x: d.x ?? 0,
+        y: (d.y ?? 0) + nodeRadiusOf(d) + 12,
+        w: Math.max(measureLabelWidth(displayLabel(d)), 28),
+        h: 16,
+        node: d,
+      }
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]
+        const b = boxes[j]
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const overlapX = (a.w + b.w) / 2 - Math.abs(dx)
+        if (overlapX <= 0) continue
+        const overlapY = (a.h + b.h) / 2 - Math.abs(dy)
+        if (overlapY <= 0) continue
+        const push = alpha * 0.5
+        if (overlapX < overlapY) {
+          const s = dx === 0 ? 1 : Math.sign(dx)
+          const shift = overlapX * push
+          a.node.vx = (a.node.vx ?? 0) - s * shift
+          b.node.vx = (b.node.vx ?? 0) + s * shift
+        } else {
+          const s = dy === 0 ? 1 : Math.sign(dy)
+          const shift = overlapY * push
+          a.node.vy = (a.node.vy ?? 0) - s * shift
+          b.node.vy = (b.node.vy ?? 0) + s * shift
+        }
+      }
+    }
+  }
+  force.initialize = (): void => undefined
+  return force
+}
+
+/** Setelah simulasi berjalan, source/target edge selalu berupa datum simpul. */
+function linkEndpoint(value: string | number | GraphNodeDatum): GraphNodeDatum {
+  return value as GraphNodeDatum
+}
+
 export function KnowledgeGraphPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const svgRef = useRef<SVGSVGElement>(null)
-  const wrapperRef = useRef<HTMLDivElement>(null)
+  // cardRef: kartu luar (target layar penuh). graphRef: wadah graf (ukur ukuran).
+  // Sebelumnya keduanya memakai satu wrapperRef sehingga ref tertimpa.
+  const cardRef = useRef<HTMLDivElement>(null)
+  const graphRef = useRef<HTMLDivElement>(null)
+  // Posisi simpul dipertahankan antar render, keyed by id — mengetik di
+  // pencarian / memilih simpul tidak boleh me-reset layout.
+  const positionsRef = useRef(new Map<string, { x: number; y: number }>())
+  const simulationRef = useRef<d3.Simulation<GraphNodeDatum, GraphLinkDatum> | null>(null)
+  const hoveredNodeIdRef = useRef<string | null>(null)
+  const selectedNodeIdRef = useRef<string | null>(null)
+  const searchTermRef = useRef("")
+  const neighborMapRef = useRef(new Map<string, Set<string>>())
+  const currentZoomRef = useRef(1)
+  const hasFittedRef = useRef(false)
+  const graphApiRef = useRef<{ fit: (animate: boolean) => void; refreshVisuals: () => void } | null>(null)
   
   const { nodes: rawNodes, edges: rawEdges } = useKnowledgeGraph();
   const addToast = useToastStore(state => state.addToast);
@@ -212,16 +347,35 @@ export function KnowledgeGraphPage() {
     return null;
   }, [selectedNode, notes, drafts, projects, books, authors, concepts, fragments]);
 
+  // Peta tetangga untuk penyorotan label (simpul terpilih/hover + tetangganya).
   useEffect(() => {
-    if (viewMode !== 'graph') return;
-    if (!svgRef.current || !wrapperRef.current) return
+    const map = new Map<string, Set<string>>()
+    edges.forEach((e) => {
+      const s = String(e.source)
+      const t = String(e.target)
+      if (!map.has(s)) map.set(s, new Set())
+      if (!map.has(t)) map.set(t, new Set())
+      map.get(s)?.add(t)
+      map.get(t)?.add(s)
+    })
+    neighborMapRef.current = map
+  }, [edges])
+
+  useEffect(() => {
+    if (viewMode !== 'graph') return
+    if (!svgRef.current || !graphRef.current) return
     if (nodes.length === 0) return
 
-    const width = wrapperRef.current.clientWidth
-    const height = wrapperRef.current.clientHeight
-    const svg = d3.select(svgRef.current)
-    
-    svg.selectAll("*").remove() 
+    const container = graphRef.current
+    const width = container.clientWidth
+    const height = container.clientHeight
+    if (width === 0 || height === 0) return
+    const cx = width / 2
+    const cy = height / 2
+    const svgEl = svgRef.current
+    const svg = d3.select(svgEl)
+
+    svg.selectAll("*").remove()
     svg.attr("width", width).attr("height", height)
 
     // Setup markers
@@ -248,26 +402,71 @@ export function KnowledgeGraphPage() {
         .style("stroke", "none");
     });
 
-    // Setup zoom
+    // Setup zoom — skala disimpan di ref agar visibilitas label mengikutinya.
     const zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 4])
-      .on("zoom", (e) => {
-        g.attr("transform", e.transform)
+      .on("zoom", (event: d3.D3ZoomEvent<SVGSVGElement, unknown>) => {
+        currentZoomRef.current = event.transform.k
+        g.attr("transform", event.transform.toString())
+        refreshVisuals()
       })
-      
+
     svg.call(zoom)
-    
+
     const g = svg.append("g")
 
-    // Copy data
-    const graphNodes = nodes.map(d => ({ ...d, x: Math.random() * width, y: Math.random() * height }))
-    const graphLinks = edges.map(d => ({ ...d }))
+    // Data: posisi awal deterministik (spiral phyllotaxis sudut emas),
+    // posisi simpul yang sudah dikenal dipakai ulang dari ref.
+    const currentIds = new Set(nodes.map((n) => n.id))
+    positionsRef.current.forEach((_pos, id) => {
+      if (!currentIds.has(id)) positionsRef.current.delete(id)
+    })
+    const graphNodes: GraphNodeDatum[] = nodes.map((d, i) => {
+      const stored = positionsRef.current.get(d.id)
+      if (stored) return { id: d.id, label: d.label, type: d.type, x: stored.x, y: stored.y }
+      const angle = i * 2.399963229728653
+      const radius = 48 * Math.sqrt(i + 1)
+      return { id: d.id, label: d.label, type: d.type, x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) }
+    })
+    const graphLinks: GraphLinkDatum[] = edges.map((d) => ({
+      id: d.id,
+      source: d.source,
+      target: d.target,
+      label: d.label,
+      createdBy: d.createdBy,
+      verifiedBySystem: d.verifiedBySystem,
+      confidenceScore: d.confidenceScore,
+    }))
 
-    const simulation = d3.forceSimulation(graphNodes as any)
-      .force("link", d3.forceLink(graphLinks).id((d: any) => d.id).distance(100))
-      .force("charge", d3.forceManyBody().strength(-400))
-      .force("center", d3.forceCenter(width / 2, height / 2))
-      .force("collide", d3.forceCollide().radius((d: any) => d.type === 'concept' ? 40 : 30).iterations(2))
+    // Simulasi: gaya lebih kuat untuk graf padat + tabrakan sadar-label.
+    const simulation = d3.forceSimulation<GraphNodeDatum, GraphLinkDatum>(graphNodes)
+      .force("link", d3.forceLink<GraphNodeDatum, GraphLinkDatum>(graphLinks).id((d) => d.id).distance(110).strength(0.8))
+      .force("charge", d3.forceManyBody<GraphNodeDatum>().strength(-450).distanceMax(520))
+      .force("center", d3.forceCenter<GraphNodeDatum>(cx, cy))
+      .force("collide", d3.forceCollide<GraphNodeDatum>().radius((d) => nodeRadiusOf(d) + 12).strength(0.9).iterations(3))
+      .force("label", createLabelSeparationForce(graphNodes))
+      .alphaDecay(0.03)
+      .alphaMin(0.005)
+    simulationRef.current = simulation
+
+    const dragBehavior = d3.drag<SVGGElement, GraphNodeDatum>()
+      .on("start", (event) => {
+        if (!event.active) simulation.alphaTarget(0.3).restart()
+        event.subject.fx = event.subject.x
+        event.subject.fy = event.subject.y
+      })
+      .on("drag", (event) => {
+        event.subject.fx = event.x
+        event.subject.fy = event.y
+      })
+      .on("end", (event) => {
+        if (!event.active) simulation.alphaTarget(0)
+        if (event.subject.x !== undefined && event.subject.y !== undefined) {
+          positionsRef.current.set(event.subject.id, { x: event.subject.x, y: event.subject.y })
+        }
+        event.subject.fx = null
+        event.subject.fy = null
+      })
 
     // Edges
     const linkGroup = g.append("g")
@@ -276,41 +475,43 @@ export function KnowledgeGraphPage() {
       .join("g")
 
     const link = linkGroup.append("line")
-      .attr("stroke", (d: any) => {
+      .attr("stroke", (d) => {
         if (d.label === 'contradicts') return markerColors.contradicts;
         if (d.label === 'supports') return markerColors.supports;
         if (d.label === 'expands_on') return markerColors.expands_on;
         return "#e5e7eb";
       })
-      .attr("stroke-opacity", (d: any) => {
+      .attr("stroke-opacity", (d) => {
         if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
           const score = typeof d.confidenceScore === 'number' ? d.confidenceScore : 0.7;
           return Math.max(0.25, score * 0.45);
         }
         return 0.7;
       })
-      .attr("stroke-width", (d: any) => {
+      .attr("stroke-width", (d) => {
         if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
           return 1.2;
         }
         return d.label ? 2 : 1.5;
       })
-      .attr("stroke-dasharray", (d: any) => {
+      .attr("stroke-dasharray", (d) => {
         if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
           return "4,4";
         }
         return "none";
       })
-      .attr("marker-end", (d: any) => {
+      .attr("marker-end", (d) => {
         if (d.label === 'contradicts') return `url(#arrowhead-contradicts)`;
         if (d.label === 'supports') return `url(#arrowhead-supports)`;
         if (d.label === 'expands_on') return `url(#arrowhead-expands_on)`;
         return `url(#arrowhead-default)`;
       });
 
-    // Edge Labels
+    // Edge Labels — posisi dihitung di renderPositions (sebelumnya tidak
+    // pernah diberi x/y sehingga semua menumpuk di titik 0,0).
     const linkText = linkGroup.append("text")
-      .attr("fill", (d: any) => {
+      .attr("class", "edge-label")
+      .attr("fill", (d) => {
         if (d.label === 'contradicts') return markerColors.contradicts;
         if (d.label === 'supports') return markerColors.supports;
         if (d.label === 'expands_on') return markerColors.expands_on;
@@ -319,125 +520,220 @@ export function KnowledgeGraphPage() {
       .attr("font-size", "10px")
       .attr("dy", -4)
       .attr("text-anchor", "middle")
-      .text((d: any) => d.label || "");
+      .style("pointer-events", "none")
+      .style("opacity", "0")
+      .text((d) => d.label || "");
 
     // Nodes
     const node = g.append("g")
       .selectAll("g")
       .data(graphNodes)
       .join("g")
-      .attr("class", "cursor-pointer")
-      .call(drag(simulation) as any)
-      .on("click", (event, d: any) => {
+      .attr("class", "graph-node cursor-pointer")
+      .call(dragBehavior)
+      .on("click", (_event, d) => {
          setSelectedNodeId(d.id)
       })
+      .on("mouseenter", (_event, d) => {
+        hoveredNodeIdRef.current = d.id
+        refreshVisuals()
+      })
+      .on("mouseleave", () => {
+        hoveredNodeIdRef.current = null
+        refreshVisuals()
+      })
 
-    // Node circles
+    node.append("title").text((d) => d.label)
+
+    // Node circles — fill/stroke/radius akhir diatur refreshVisuals().
     node.append("circle")
-      .attr("r", (d: any) => {
-        const isSelected = d.id === selectedNodeId;
-        const baseR = d.type === 'concept' ? 24 : 18;
-        return isSelected ? baseR + 4 : baseR;
-      })
-      .attr("fill", (d: any) => {
-        const isMatched = searchTerm && d.label.toLowerCase().includes(searchTerm.toLowerCase());
-        if (searchTerm && !isMatched) return '#f3f4f6'; // dim
-        
-        switch(d.type) {
-          case 'note': return '#111827'           // Slate 900
-          case 'project': return '#1f2937'        // Slate 800
-          case 'writing': return '#374151'        // Slate 700
-          case 'book': return '#4b5563'           // Slate 600
-          case 'concept': return '#6b7280'        // Slate 500
-          case 'source_fragment': return '#71717a'// Zinc 500
-          case 'author': return '#9ca3af'         // Slate 400
-          default: return '#6b7280'
-        }
-      })
-      .attr("stroke", (d: any) => {
-        if (d.id === selectedNodeId) return "#111827"; // Dark stroke for selected
-        const isMatched = searchTerm && d.label.toLowerCase().includes(searchTerm.toLowerCase());
-        return isMatched ? "#111827" : "#ffffff";
-      })
-      .attr("stroke-width", (d: any) => {
-        if (d.id === selectedNodeId) return 4;
-        const isMatched = searchTerm && d.label.toLowerCase().includes(searchTerm.toLowerCase());
-        return isMatched ? 3 : 2;
-      })
-      .attr("class", "transition-all duration-200")
+      .attr("class", "node-circle transition-all duration-200")
+      .attr("r", (d) => nodeRadiusOf(d))
+      .attr("fill", (d) => NODE_FILL[d.type] ?? "#6b7280")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 2)
 
-    // Node icons/text
+    // Node icons/text (inisial di dalam lingkaran — tampil walau label disembunyikan)
     node.append("text")
       .attr("dy", 5)
       .attr("text-anchor", "middle")
       .attr("font-family", "FontAwesome")
       .attr("fill", "#ffffff")
-      .attr("font-size", (d: any) => d.type === 'concept' ? "18px" : "14px")
-      .text((d: any) => {
-         // Fallback to text initials if icon isn't loaded or we just want text
+      .attr("font-size", (d) => d.type === 'concept' ? "18px" : "14px")
+      .text((d) => {
          return d.label.substring(0, 1).toUpperCase();
       })
 
-    // Node Labels (external)
+    // Node Labels (external) — halo putih (paint-order stroke) agar terbaca
+    // di atas garis/simpul lain; visibilitas diatur refreshVisuals().
     node.append("text")
-      .attr("dy", (d: any) => (d.type === 'concept' ? 42 : 34))
+      .attr("class", "node-label")
+      .attr("dy", (d) => (d.type === 'concept' ? 42 : 34))
       .attr("text-anchor", "middle")
-      .attr("fill", (d: any) => {
-        const isMatched = searchTerm && d.label.toLowerCase().includes(searchTerm.toLowerCase());
-        if (searchTerm && !isMatched) return '#d1d5db';
-        return d.id === selectedNodeId ? '#111827' : '#4b5563';
-      })
-      .attr("font-size", (d: any) => d.id === selectedNodeId ? "14px" : "12px")
-      .attr("font-weight", (d: any) => d.id === selectedNodeId ? "700" : "500")
-      .text((d: any) => {
-         if (d.label.length > 20) return d.label.substring(0, 20) + '...';
-         return d.label;
-      })
+      .attr("fill", "#4b5563")
+      .attr("font-size", "12px")
+      .attr("font-weight", "500")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 3)
+      .attr("stroke-linejoin", "round")
+      .style("paint-order", "stroke")
       .style("pointer-events", "none")
-      
-    // Initial Zoom to fit
-    svg.call(zoom.transform as any, d3.zoomIdentity.translate(width/2, height/2).scale(0.8).translate(-width/2, -height/2))
+      .style("opacity", "0")
+      .text((d) => displayLabel(d))
 
-    simulation.on("tick", () => {
+    // Sorot pencarian / simpul terpilih / hover + visibilitas label menurut zoom.
+    function refreshVisuals(): void {
+      const term = searchTermRef.current.trim().toLowerCase()
+      const selectedId = selectedNodeIdRef.current
+      const hoveredId = hoveredNodeIdRef.current
+      const k = currentZoomRef.current
+      const important = new Set<string>()
+      const addWithNeighbors = (id: string | null): void => {
+        if (!id) return
+        important.add(id)
+        neighborMapRef.current.get(id)?.forEach((n) => important.add(n))
+      }
+      addWithNeighbors(selectedId)
+      addWithNeighbors(hoveredId)
+      g.selectAll<SVGGElement, GraphNodeDatum>("g.graph-node").each(function (d) {
+        const nodeG = d3.select(this)
+        const matched = term !== "" && d.label.toLowerCase().includes(term)
+        const dimmed = term !== "" && !matched
+        const isSelected = d.id === selectedId
+        const baseR = nodeRadiusOf(d)
+        nodeG
+          .select<SVGCircleElement>("circle.node-circle")
+          .attr("r", isSelected ? baseR + 4 : baseR)
+          .attr("fill", dimmed ? "#f3f4f6" : NODE_FILL[d.type] ?? "#6b7280")
+          .attr("stroke", isSelected || matched ? "#111827" : "#ffffff")
+          .attr("stroke-width", isSelected ? 4 : matched ? 3 : 2)
+        const showLabel = k >= LABEL_ZOOM_THRESHOLD || important.has(d.id) || matched
+        nodeG
+          .select<SVGTextElement>("text.node-label")
+          .attr("fill", dimmed ? "#d1d5db" : isSelected ? "#111827" : "#4b5563")
+          .attr("font-size", isSelected ? "14px" : "12px")
+          .attr("font-weight", isSelected ? "700" : "500")
+          .style("opacity", showLabel ? "1" : "0")
+      })
+      g.selectAll<SVGTextElement, GraphLinkDatum>("text.edge-label")
+        .style("opacity", k >= EDGE_LABEL_ZOOM_THRESHOLD ? "1" : "0")
+    }
+
+    const renderPositions = (): void => {
+      const w = graphRef.current?.clientWidth ?? width
+      const h = graphRef.current?.clientHeight ?? height
       link
-        .attr("x1", (d: any) => Math.max(20, Math.min(width - 20, d.source.x)))
-        .attr("y1", (d: any) => Math.max(20, Math.min(height - 20, d.source.y)))
-        .attr("x2", (d: any) => Math.max(20, Math.min(width - 20, d.target.x)))
-        .attr("y2", (d: any) => Math.max(20, Math.min(height - 20, d.target.y)))
-        
+        .attr("x1", (d) => Math.max(20, Math.min(w - 20, linkEndpoint(d.source).x ?? 0)))
+        .attr("y1", (d) => Math.max(20, Math.min(h - 20, linkEndpoint(d.source).y ?? 0)))
+        .attr("x2", (d) => Math.max(20, Math.min(w - 20, linkEndpoint(d.target).x ?? 0)))
+        .attr("y2", (d) => Math.max(20, Math.min(h - 20, linkEndpoint(d.target).y ?? 0)))
+      linkText
+        .attr("x", (d) => ((linkEndpoint(d.source).x ?? 0) + (linkEndpoint(d.target).x ?? 0)) / 2)
+        .attr("y", (d) => ((linkEndpoint(d.source).y ?? 0) + (linkEndpoint(d.target).y ?? 0)) / 2)
       node
-        .attr("transform", (d: any) => {
-          d.x = Math.max(30, Math.min(width - 30, d.x))
-          d.y = Math.max(30, Math.min(height - 30, d.y))
+        .attr("transform", (d) => {
+          d.x = Math.max(30, Math.min(w - 30, d.x ?? cx))
+          d.y = Math.max(30, Math.min(h - 30, d.y ?? cy))
+          positionsRef.current.set(d.id, { x: d.x, y: d.y })
           return `translate(${d.x},${d.y})`
         })
-    })
-
-    function drag(simulation: any) {
-      function dragstarted(event: any) {
-        if (!event.active) simulation.alphaTarget(0.3).restart()
-        event.subject.fx = event.subject.x
-        event.subject.fy = event.subject.y
-      }
-      function dragged(event: any) {
-        event.subject.fx = event.x
-        event.subject.fy = event.y
-      }
-      function dragended(event: any) {
-        if (!event.active) simulation.alphaTarget(0)
-        event.subject.fx = null
-        event.subject.fy = null
-      }
-      return d3.drag()
-        .on("start", dragstarted)
-        .on("drag", dragged)
-        .on("end", dragended)
     }
+
+    const computeBounds = (): { x: number; y: number; width: number; height: number } => {
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      graphNodes.forEach((d) => {
+        const r = nodeRadiusOf(d)
+        const halfLabel = measureLabelWidth(displayLabel(d)) / 2
+        const x = d.x ?? cx
+        const y = d.y ?? cy
+        minX = Math.min(minX, x - Math.max(r, halfLabel) - 8)
+        maxX = Math.max(maxX, x + Math.max(r, halfLabel) + 8)
+        minY = Math.min(minY, y - r - 8)
+        maxY = Math.max(maxY, y + r + 26)
+      })
+      return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+    }
+
+    // Zoom-to-fit dari bounding box simpul (termasuk radius & label).
+    const fitToView = (animate: boolean): void => {
+      const el = graphRef.current
+      const svgEl = svgRef.current
+      if (!el || !svgEl) return
+      const w = el.clientWidth
+      const h = el.clientHeight
+      if (w === 0 || h === 0) return
+      svgEl.setAttribute("width", String(w))
+      svgEl.setAttribute("height", String(h))
+      const b = computeBounds()
+      if (!Number.isFinite(b.width) || b.width <= 0 || !Number.isFinite(b.height) || b.height <= 0) return
+      const pad = 56
+      const scale = Math.max(0.1, Math.min(1.3, Math.min(w / (b.width + pad), h / (b.height + pad))))
+      const transform = d3.zoomIdentity
+        .translate(w / 2 - scale * (b.x + b.width / 2), h / 2 - scale * (b.y + b.height / 2))
+        .scale(scale)
+      if (animate) {
+        d3.select(svgEl).transition().duration(300).call(zoom.transform, transform)
+      } else {
+        d3.select(svgEl).call(zoom.transform, transform)
+      }
+    }
+
+    // Jalankan simulasi sampai konvergen SEBELUM tampil pertama — tanpa
+    // menggambar tiap tick, agar graf langsung stabil saat muncul.
+    simulation.alpha(1)
+    for (let i = 0; i < 400 && simulation.alpha() > 0.01; i++) {
+      simulation.tick()
+    }
+    simulation.stop()
+    renderPositions()
+    refreshVisuals()
+
+    // Auto-fit hanya saat graf pertama kali dibangun; perubahan filter tidak
+    // merampas tampilan pengguna (tombol Sesuaikan + ResizeObserver).
+    if (!hasFittedRef.current) {
+      hasFittedRef.current = true
+      fitToView(false)
+    }
+
+    // Tick handler hanya untuk interaksi (drag) setelah konvergensi awal.
+    simulation.on("tick", renderPositions)
+
+    graphApiRef.current = { fit: fitToView, refreshVisuals }
 
     return () => {
       simulation.stop()
+      simulationRef.current = null
+      graphApiRef.current = null
     }
-  }, [nodes, edges, searchTerm, viewMode, selectedNodeId])
+  }, [nodes, edges, viewMode])
+
+  // Auto-fit saat ukuran wadah berubah (rotasi layar, layar penuh, resize).
+  useEffect(() => {
+    if (viewMode !== 'graph') return
+    const el = graphRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      // Jaga titik tengah simulasi tetap di tengah wadah bila ukurannya berubah.
+      const sim = simulationRef.current
+      if (sim) {
+        sim.force("center", d3.forceCenter<GraphNodeDatum>(el.clientWidth / 2, el.clientHeight / 2))
+      }
+      graphApiRef.current?.fit(false)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [viewMode])
+
+  // Sorot pencarian / simpul terpilih tanpa membangun ulang simulasi —
+  // mengetik di pencarian atau memilih simpul tidak me-reset layout.
+  useEffect(() => {
+    selectedNodeIdRef.current = selectedNodeId
+    searchTermRef.current = searchTerm
+    graphApiRef.current?.refreshVisuals()
+  }, [searchTerm, selectedNodeId])
 
   const toggleFilter = (key: keyof typeof filters) => {
     setFilters(prev => ({ ...prev, [key]: !prev[key] }))
@@ -519,8 +815,8 @@ export function KnowledgeGraphPage() {
               </button>
             </div>
             <Button variant="outline" className="gap-2 shrink-0" onClick={() => {
-              if (wrapperRef.current?.requestFullscreen) {
-                wrapperRef.current.requestFullscreen();
+              if (cardRef.current?.requestFullscreen) {
+                cardRef.current.requestFullscreen();
               }
             }}>
               <Maximize className="w-4 h-4" />
@@ -534,12 +830,13 @@ export function KnowledgeGraphPage() {
       <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
         
         {/* Left Side: Graph / List */}
-        <div ref={wrapperRef} className="flex-1 flex flex-col min-w-0 bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden relative">
+        <div ref={cardRef} className="flex-1 flex flex-col min-w-0 bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden relative">
           
-          {/* Toolbar Overlay (Graph Mode) */}
+          {/* Toolbar in-flow (Graph Mode) — menempati ruang sendiri di atas
+              graf sehingga tidak lagi menutupi simpul di layar mobile */}
           {viewMode === 'graph' && (
-            <div className="absolute top-3 left-3 right-3 z-10 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between pointer-events-none">
-              <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto no-scrollbar bg-white/95 backdrop-blur-md border border-gray-200 rounded-xl p-1.5 shadow-sm pointer-events-auto shrink-0">
+            <div className="shrink-0 flex flex-col gap-2 border-b border-gray-100 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto no-scrollbar bg-white border border-gray-200 rounded-xl p-1.5 shrink-0">
                 <button onClick={() => toggleFilter('note')} className={cn("px-2.5 py-1 text-xs font-medium rounded-lg flex items-center gap-1 transition-all whitespace-nowrap", filters.note ? "bg-gray-900 text-white font-semibold" : "bg-transparent text-gray-600 hover:bg-gray-100")}>
                   <FileText className="w-3.5 h-3.5" /> <span>Catatan</span>
                 </button>
@@ -563,15 +860,26 @@ export function KnowledgeGraphPage() {
                 </button>
               </div>
               
-              <div className="flex items-center bg-white/95 backdrop-blur-md border border-gray-200 rounded-xl px-3 py-1.5 w-full sm:w-56 shadow-sm pointer-events-auto">
-                <Search className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                <input
-                    type="text"
-                    placeholder="Cari node..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="bg-transparent border-none outline-none text-sm w-full ml-2 text-gray-900 placeholder:text-gray-400"
-                />
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="flex items-center bg-white border border-gray-200 rounded-xl px-3 py-1.5 w-full sm:w-56 min-h-[44px] sm:min-h-0">
+                  <Search className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <input
+                      type="text"
+                      placeholder="Cari node..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="bg-transparent border-none outline-none text-sm w-full ml-2 text-gray-900 placeholder:text-gray-400"
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => graphApiRef.current?.fit(true)}
+                  className="gap-2 shrink-0"
+                  title="Sesuaikan tampilan graf ke layar"
+                >
+                  <Scan className="w-4 h-4" />
+                  <span className="hidden sm:inline">Sesuaikan</span>
+                </Button>
               </div>
             </div>
           )}
@@ -587,7 +895,7 @@ export function KnowledgeGraphPage() {
               </p>
             </div>
           ) : viewMode === 'graph' ? (
-            <div className="flex-1 relative w-full h-full bg-gray-50/50" ref={wrapperRef}>
+            <div className="flex-1 relative w-full h-full bg-gray-50/50" ref={graphRef}>
               <svg ref={svgRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
             </div>
           ) : (
