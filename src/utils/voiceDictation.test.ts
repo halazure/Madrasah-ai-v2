@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildTranscriptionContents,
   buildTranscriptionPrompt,
   estimateBase64ByteSize,
   formatRecordingDuration,
@@ -101,4 +102,17 @@ test('duration formatting and error mapping work deterministically', () => {
   assert.match(mapVoiceErrorMessage('no-speech'), /Suara tidak terdeteksi/);
   assert.match(buildTranscriptionPrompt('id-ID'), /Bahasa Indonesia/);
   assert.match(buildTranscriptionPrompt('ar-SA'), /Arabic/);
+});
+
+test('buildTranscriptionContents memakai inlineData audio + instruksi teks, tanpa model khusus (Round 2)', () => {
+  const parts = buildTranscriptionContents('audio/webm;codecs=opus', 'data:audio/webm;base64,SGVsbG8=', 'id-ID');
+  assert.equal(parts.length, 2);
+  const audio = parts[0].inlineData as Record<string, unknown>;
+  assert.equal(audio.mimeType, 'audio/webm');
+  assert.equal(audio.data, 'SGVsbG8=');
+  assert.match(String((parts[1] as Record<string, unknown>).text), /Bahasa Indonesia/);
+  // Bentuk ini dikirim ke generateContent lewat router hybrid — tidak ada
+  // nama model di sini: regresi terhadap pemanggilan langsung
+  // "gemini-3.5-transcribe" yang mengembalikan 404 NOT_FOUND.
+  assert.equal(JSON.stringify(parts).includes('3.5-transcribe'), false);
 });

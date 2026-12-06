@@ -22,7 +22,7 @@ Aplikasi membutuhkan file `.env` di direktori akar untuk fitur AI sisi server. S
 | Nama Variabel | Status | Nilai Default | Keterangan |
 | :--- | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | **Wajib untuk fitur AI & Transkripsi** | *Kosong* | Kredensial Google Gemini API untuk `@google/genai` (fitur inti tanpa AI tetap bekerja penuh tanpa kunci ini). |
-| `GEMINI_MODEL` | Opsional | *Hybrid Otomatis* | Override opsional nama model Gemini (biarkan kosong agar server otomatis memilih `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`). |
+| `GEMINI_MODEL` | Opsional | *Hybrid Otomatis* | Override opsional nama model Gemini (biarkan kosong agar server otomatis memilih `gemini-3.1-flash-lite` dan `gemini-4-hydrogen`). |
 | `GOOGLE_BOOKS_API_KEY` | Opsional | *Kosong* | Kunci Google Books API sisi server untuk cadangan pencarian `/api/ai/book-info` ketika kuota browser klien terkena pembatasan (*rate limit*). |
 | `APP_URL` | Opsional | *Kosong* | Alamat URL publik aplikasi Anda. |
 | `NODE_ENV` | Otomatis | `development` | Mengontrol mode jalannya aplikasi (`development` atau `production`). |

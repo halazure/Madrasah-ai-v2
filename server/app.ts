@@ -43,6 +43,7 @@ import {
 } from "../src/utils/catalogResilience.js";
 import {
   VOICE_MAX_AUDIO_BYTES,
+  buildTranscriptionContents,
   buildTranscriptionPrompt,
   estimateBase64ByteSize,
   isAllowedAudioMimeType,
@@ -423,6 +424,13 @@ type AIModelTier = "lite" | "synthesis";
 interface AICallOptions {
   systemInstruction: string;
   userPrompt: string;
+  /**
+   * Konten multimodal (mis. audio inlineData + teks) untuk generateContent.
+   * Bila diisi, dipakai sebagai `contents` menggantikan `userPrompt`
+   * (dipakai jalur transkripsi suara — model transkripsi khusus hanya
+   * tersedia lewat Interactions API, bukan generateContent).
+   */
+  contents?: unknown;
   jsonMode?: boolean;
   responseSchema?: any;
   timeoutMs?: number;
@@ -597,7 +605,7 @@ async function executeAIRequest(options: AICallOptions): Promise<string> {
 
           const response = await gemini.models.generateContent({
             model,
-            contents: options.userPrompt,
+            contents: options.contents ?? options.userPrompt,
             config,
           });
           clearTimeout(attemptTimer);
@@ -1241,64 +1249,41 @@ Aturan:
       }
 
       const targetLanguage = normalizeVoiceLanguage(language);
-      const gemini = getGeminiClient();
 
-      const controller = new AbortController();
-      const timeoutTimer = setTimeout(() => controller.abort(), 35000);
-
+      // Perbaikan Round 2 (4 Des 2026): JANGAN memanggil model
+      // "gemini-3.5-transcribe" lewat generateContent — model itu hanya
+      // tersedia lewat Interactions API, dan generateContent mengembalikan
+      // 404 NOT_FOUND (terbukti live: HTTP 500, "models/gemini-3.5-
+      // transcribe is not found for API version v1"). Jalur ini sekarang
+      // memakai router hybrid yang sama dengan endpoint AI lain (failover
+      // lite -> synthesis, retry backoff, error bertipe 503/429/504),
+      // dengan audio sebagai inlineData multimodal.
+      let transcript: string;
       try {
-        const response = await gemini.models.generateContent({
-          model: "gemini-3.5-transcribe",
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: cleanMime,
-                  data: cleanBase64,
-                },
-              },
-              {
-                text: buildTranscriptionPrompt(targetLanguage),
-              },
-            ],
-          },
-          config: {
-            abortSignal: controller.signal,
-          },
-        });
-        clearTimeout(timeoutTimer);
-
-        const transcript = String(response.text || "").trim();
-        if (!transcript) {
-          return res.status(422).json({ error: "empty-audio" });
-        }
-
-        console.log(`[Google Gemini] Served (transcribe-audio:${targetLanguage}) via gemini-3.5-transcribe`);
-        return res.json({ transcript, language: targetLanguage });
+        transcript = (
+          await executeAIRequest({
+            modelTier: "lite",
+            purpose: "transcribe-audio",
+            systemInstruction: buildTranscriptionPrompt(targetLanguage),
+            userPrompt: "Transkripsikan rekaman suara ini.",
+            contents: buildTranscriptionContents(cleanMime, cleanBase64, targetLanguage),
+            timeoutMs: 35000,
+          })
+        ).trim();
       } catch (err: any) {
-        clearTimeout(timeoutTimer);
-        if (isAuthError(err)) {
-          return res.status(401).json({
-            error: "Kunci API Google Gemini tidak valid atau ditolak. Periksa GEMINI_API_KEY di Settings > Secrets.",
-          });
-        }
-        if (isTimeoutOrAbortError(err)) {
-          return res.status(504).json({
-            error: "Transkripsi audio melebihi batas waktu. Coba rekam segmen yang lebih singkat.",
-          });
-        }
-        if (isQuotaError(err)) {
-          return res.status(429).json({
-            error: "Kuota layanan transkripsi sedang mencapai batas (429). Silakan tunggu sesaat.",
-          });
-        }
-        if (isTransientError(err)) {
-          return res.status(503).json({
-            error: "Layanan transkripsi sedang sibuk (503). Silakan coba sesaat lagi.",
-          });
+        // Model mengembalikan respons kosong = tidak ada ucapan yang dapat
+        // ditranskripsi (mis. rekaman hening): perlakukan sebagai
+        // empty-audio agar klien menampilkan "Suara tidak terdeteksi".
+        if (String(err?.message || "").includes("Respons AI kosong")) {
+          return res.status(422).json({ error: "empty-audio" });
         }
         throw err;
       }
+      if (!transcript) {
+        return res.status(422).json({ error: "empty-audio" });
+      }
+
+      return res.json({ transcript, language: targetLanguage });
     } catch (error: any) {
       console.error("AI Audio Transcription Error:", error);
       // Respons bertipe agar klien dapat membedakan error konfigurasi

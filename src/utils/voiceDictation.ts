@@ -232,3 +232,30 @@ export function buildTranscriptionPrompt(language: VoiceLanguage): string {
 
   return `Transcribe the spoken audio accurately into clean plain text. ${langInstruction} Add natural punctuation and capitalization, preserve technical or scholarly terms accurately, and output ONLY the transcribed text without quotes, labels, or commentary.`;
 }
+
+/**
+ * Bagian `contents` untuk generateContent transkripsi suara.
+ *
+ * Perbaikan Round 2 (4 Des 2026): model khusus `gemini-3.5-transcribe`
+ * HANYA tersedia lewat Interactions API — pemanggilan lewat
+ * `generateContent` mengembalikan 404 NOT_FOUND (terbukti live).
+ * Karena itu transkripsi server memakai jalur generateContent yang sama
+ * dengan endpoint AI lain (router hybrid `executeAIRequest`), dengan audio
+ * sebagai inlineData multimodal + instruksi sebagai teks. Helper ini
+ * membangun parts tersebut agar bentuknya terkunci oleh tes.
+ */
+export function buildTranscriptionContents(
+  mimeType: string,
+  audioBase64: string,
+  language: VoiceLanguage
+): Array<Record<string, unknown>> {
+  return [
+    {
+      inlineData: {
+        mimeType: normalizeAudioMimeType(mimeType),
+        data: stripBase64DataUrlPrefix(audioBase64),
+      },
+    },
+    { text: buildTranscriptionPrompt(language) },
+  ];
+}

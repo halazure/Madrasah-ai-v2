@@ -44,7 +44,7 @@ Aplikasi klien dibangun menggunakan **React 18+** dan dikompilasi menggunakan **
 ### 2. Sisi Server (Backend Gateway)
 Server backend menggunakan **Express.js** yang berjalan di Node.js. Server ini memiliki tanggung jawab krusial:
 - **Keamanan Kredensial AI**: Menjaga rahasia `GEMINI_API_KEY` (dan opsional `GOOGLE_BOOKS_API_KEY`) dari jangkauan peramban. Aplikasi klien hanya memanggil rute `/api/*`.
-- **Google Gemini Hybrid Engine**: Mengarahkan beban ringan ke `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), tugas sintesis/kurikulum ke `gemini-4-hydrogen` (`ThinkingLevel.LOW`), serta transkripsi audio cadangan ke `gemini-3.5-transcribe` untuk memaksimalkan kuota dan kestabilan harian.
+- **Google Gemini Hybrid Engine**: Mengarahkan beban ringan ke `gemini-3.1-flash-lite` (`ThinkingLevel.MINIMAL`), tugas sintesis/kurikulum ke `gemini-4-hydrogen` (`ThinkingLevel.LOW`), serta transkripsi audio cadangan lewat generateContent multimodal pada tier lite (model khusus `gemini-3.5-transcribe` hanya tersedia lewat Interactions API, bukan generateContent — lihat Round 2, 4 Des 2026).
 - **Rate Limiting**: Melindungi server dari lonjakan trafik dan penyalahgunaan kuota menggunakan `express-rate-limit` (`/api/*` dan `/api/ai/*`).
 - **Bounded LRU Cache (TTL 2 Jam, Maks 500 Entri)**: Menyimpan respons AI dan kaskade katalog multi-sumber berdasarkan hash SHA-256 payload yang telah dinormalisasi untuk memotong latensi dan konsumsi token.
 - **Robust JSON Sanitizer**: Membersihkan blok kode Markdown dan memulihkan objek JSON secara otomatis melalui fungsi `cleanAndParseJson` dan `repairTruncatedJson`.
@@ -159,7 +159,7 @@ Struktur direktori Madrasah diorganisasikan secara modular untuk memastikan skal
 | **Visualisasi & Math**| D3.js, Recharts, KaTeX | D3.js untuk Graf Pengetahuan interaktif (disanitasi referensial); Recharts untuk analitik; KaTeX untuk notasi ilmiah/matematika. |
 | **Pencarian Lokal** | Transformers.js (`@xenova/transformers`), model `Xenova/multilingual-e5-small` (~129 MB, unduhan sekali lalu cache) | Menghasilkan vektor semantik lokal di peramban untuk kemiripan makna catatan & draf. Prefix wajib `query: `/`passage: `; threshold 0,82 (dikalibrasi benchmark Des 2026: NDCG@5 0,941 vs MiniLM 0,664). Setiap embedding menyimpan `embeddingModel`; vektor model lama dianggap belum terindeks dan diindeks ulang via tombol Indeks Ulang Data. |
 | **Server Samping** | Express.js & `tsx` | Melayani 12 endpoint API `/api/*`, rate limiting, ekstraksi metadata aman, dan kompatibel Container maupun Vercel. |
-| **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, dan `gemini-3.5-transcribe`. |
+| **AI Gateway** | Google GenAI SDK (`@google/genai`) | Arsitektur hybrid `gemini-3.1-flash-lite` dan `gemini-4-hydrogen` (transkripsi suara juga lewat router hybrid ini). |
 | **Pengujian** | `tsx --test` (`node:test`) | Pengujian unit deterministik untuk parser katalog, migrasi data, integritas lintas-store, utilitas dikte suara, dan durabilitas simpan persist (W-2: simpan cepat & hapus segera). |
 
 ---
