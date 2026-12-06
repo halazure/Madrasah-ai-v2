@@ -48,6 +48,7 @@ import { Button } from "../ui/Button";
 import { MetadataRow } from "../ui/MetadataRow";
 import { VoiceInputButton } from "../ui/VoiceInputButton";
 import { CategoryPickerField } from "./CategoryPickerField";
+import { ScanCoverEditor } from "./ScanCoverEditor";
 
 export type MaterialEntryMode = "catalog" | "manual";
 export type CoverLoadStatus = "idle" | "loading" | "loaded" | "error";
@@ -298,6 +299,9 @@ export function MaterialFormBody({
   const [isCompressingCover, setIsCompressingCover] = useState(false);
   const [coverUploadError, setCoverUploadError] = useState("");
   const [isFetchingUrlMeta, setIsFetchingUrlMeta] = useState(false);
+  // Mode Scan: editor diluruskan-sampul untuk foto sampul dari HP.
+  const [scanFile, setScanFile] = useState<File | null>(null);
+  const [scanEditorOpen, setScanEditorOpen] = useState(false);
 
   useEffect(() => {
     setSearchQuery(mode === "edit" ? values.isbn || values.title : "");
@@ -576,9 +580,42 @@ export function MaterialFormBody({
     }
   };
 
-  const handleLocalCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleLocalCoverUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
+    if (!file) return;
+
+    // Validasi ringan sebelum membuka editor Mode Scan (pesan sama dengan
+    // jalur kompresi biasa); pemuatan di editor memvalidasi sekali lagi.
+    if (!file.type.startsWith("image/")) {
+      const msg = "Berkas yang dipilih bukan gambar (JPG, PNG, atau WebP).";
+      setCoverUploadError(msg);
+      addToast({ type: "error", message: msg });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const msg = "Ukuran berkas gambar maksimal 10 MB.";
+      setCoverUploadError(msg);
+      addToast({ type: "error", message: msg });
+      return;
+    }
+    setCoverUploadError("");
+    setScanFile(file);
+    setScanEditorOpen(true);
+  };
+
+  const handleUseScannedCover = (dataUrl: string) => {
+    patchValues({ coverUrl: dataUrl });
+    setShowCoverUrlInput(false);
+    setScanEditorOpen(false);
+    setScanFile(null);
+    addToast({ type: "success", message: "Hasil scan siap digunakan." });
+  };
+
+  const handleUseOriginalCover = async () => {
+    const file = scanFile;
+    setScanEditorOpen(false);
+    setScanFile(null);
     if (!file) return;
 
     setCoverUploadError("");
@@ -588,8 +625,8 @@ export function MaterialFormBody({
       patchValues({ coverUrl: compressed.dataUrl });
       setShowCoverUrlInput(false);
       addToast({ type: "success", message: "Sampul lokal siap digunakan." });
-    } catch (err: any) {
-      const msg = err?.message || "Gagal memproses gambar sampul.";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memproses gambar sampul.";
       setCoverUploadError(msg);
       addToast({ type: "error", message: msg });
     } finally {
@@ -1487,6 +1524,18 @@ export function MaterialFormBody({
           </div>
         </div>
       )}
+
+      {/* Editor Mode Scan untuk foto sampul dari HP */}
+      <ScanCoverEditor
+        open={scanEditorOpen}
+        file={scanFile}
+        onUseScan={handleUseScannedCover}
+        onUseOriginal={() => void handleUseOriginalCover()}
+        onClose={() => {
+          setScanEditorOpen(false);
+          setScanFile(null);
+        }}
+      />
     </div>
   );
 }
