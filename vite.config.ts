@@ -45,7 +45,12 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 10485760, // Increase cache limit to 10MB to avoid precaching warnings
+          // 20 MB: chunk OpenCV.js lazy (~15,5 MB, wasm ter-embed) harus ikut
+          // precache agar Mode Scan tetap jalan offline. Chunk ini hanya
+          // diunduh sekali saat install/update service worker (transfer
+          // ~3,9 MB gzip) dan tidak memengaruhi loading awal aplikasi karena
+          // dimuat lazy hanya saat editor Mode Scan dibuka.
+          maximumFileSizeToCacheInBytes: 20971520,
           // L-4: jangan biarkan service worker mencegat navigasi /api/* —
           // request API (mis. /api/health yang dibuka langsung) harus sampai
           // ke server, bukan dijawab dengan index.html lalu 404 aplikasi.

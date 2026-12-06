@@ -8,7 +8,7 @@ const MAX_COVER_FILE_BYTES = 10 * 1024 * 1024; // 10 MB input guard
 
 export async function compressCoverImageFile(
   file: File,
-  maxWidth = 360,
+  maxWidth = 900,
   quality = 0.82
 ): Promise<CompressCoverResult> {
   if (!file.type.startsWith("image/")) {
