@@ -65,5 +65,5 @@ Dokumen ini menjawab pertanyaan yang sering diajukan oleh pengguna maupun pengem
   3. Unduh **Ekspor Backup JSON** secara berkala agar seluruh 8 store IndexedDB dapat dipulihkan dalam hitungan detik.
 
 ### Kendala 6: Tampilan Graf Pengetahuan Terasa Berat
-* **Gejala**: Simulasi fisika simpul D3.js terasa lambat saat catatan sudah mencapai ratusan entri.
-* **Solusi**: Gunakan tombol filter tipe simpul di panel atas Graf Pengetahuan untuk menyembunyikan kategori tertentu sementara waktu dan hindari menyeret simpul terlalu cepat secara berulang.
+* **Gejala**: Simulasi fisika simpul D3.js terasa lambat saat catatan sudah mencapai ratusan entri; simpul dan label saling bertumpuk di layar HP.
+* **Solusi**: Layout graf kini deterministik dan konvergen sebelum tampil (posisi simpul dipertahankan antar render), dengan auto-fit saat load dan tombol **Sesuaikan** untuk mengembalikan tampilan ke layar. Label simpul hanya tampil penuh bila zoom cukup besar (atau pada simpul terpilih/hover/tetangga) — perbesar dengan cubit/jepit untuk membaca label, atau ketuk simpul untuk melihat labelnya beserta tetangganya. Bila graf masih terlalu padat, gunakan tombol filter tipe simpul di panel atas Graf Pengetahuan untuk menyembunyikan kategori tertentu sementara waktu dan hindari menyeret simpul terlalu cepat secara berulang.
