@@ -27,7 +27,7 @@ Dokumen ini menjawab pertanyaan yang sering diajukan oleh pengguna maupun pengem
   3. Kuota permintaan Google Gemini API mencapai batas sementara (*Rate Limit 429*) atau layanan padat (`503`).
 * **Solusi**:
   1. Pastikan `GEMINI_API_KEY` valid tanpa spasi tambahan di `.env` atau Environment Variables server.
-  2. Kosongkan `GEMINI_MODEL` agar sistem merutekan model hybrid resmi (`gemini-3.1-flash-lite`, `gemini-4-hydrogen`, `gemini-3.5-transcribe`) secara otomatis.
+  2. Kosongkan `GEMINI_MODEL` agar sistem merutekan model hybrid resmi (`gemini-3.1-flash-lite` dan `gemini-4-hydrogen`) secara otomatis.
   3. Restart server pengembangan (`npm run dev`) setelah mengubah `.env`, atau tunggu beberapa saat bila terkena batas kuota `429`.
 
 ### Kendala 2: Pencarian Katalog Pustaka Mencapai Kuota Google Books (429) atau Tidak Menemukan Buku

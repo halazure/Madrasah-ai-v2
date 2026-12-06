@@ -325,7 +325,7 @@ Aplikasi Express (`server/app.ts`, dibungkus oleh `server.ts` untuk dev/Node.js 
 | `/api/ai/grade-flashcard` | `POST` | `{ question, correctAnswer, userAnswer }` | `{ isCorrect, quality, feedback }` | Penilaian keselarasan konsep jawaban tertulis/lisan ke skala SuperMemo-2 0–5 (`gemini-3.1-flash-lite`). |
 | `/api/ai/generate-syllabus` | `POST` | `{ topic }` | `{ title, description, phases: [...] }` | Penyusunan kurikulum 3 fase beserta daftar kompetensi terstruktur (`gemini-4-hydrogen`). |
 | `/api/ai/summarize-literature` | `POST` | `{ content }` | `{ mainProblem, methodology, conclusion }` | Ringkasan literatur tiga pilar: masalah utama, metodologi, dan kesimpulan (`gemini-3.1-flash-lite`). |
-| `/api/ai/transcribe-audio` | `POST` | `{ audioBase64, mimeType, language? }` | `{ transcript, language }` | Fallback Voice-to-Text berbasis `MediaRecorder` dengan validasi MIME dan batas 10 MB (`gemini-3.5-transcribe`). |
+| `/api/ai/transcribe-audio` | `POST` | `{ audioBase64, mimeType, language? }` | `{ transcript, language }` | Fallback Voice-to-Text berbasis `MediaRecorder` dengan validasi MIME dan batas 10 MB (generateContent multimodal, tier lite). |
 | `/api/ai/book-info` | `POST` | `{ title?, author?, isbn?, languagePref?, forceRefresh? }` | `BookInfoResponse` (`candidates`, `totalPages`, `coverUrl`, `isEstimated`, ...) | Kaskade paralel **Open Library**, **Digital Archive**, **Crossref**, **OpenAlex**, **Wikidata**, dan Google Books server opsional (`GOOGLE_BOOKS_API_KEY`) + validasi `HEAD` sampul (0 token AI). |
 | `/api/ai/book-info-web` | `POST` | `{ title?, author?, isbn?, languagePref? }` | `{ candidates, groundingSources }` | Cadangan *opt-in* pencarian web memakai `@google/genai` Search Grounding (`gemini-3.1-flash-lite` -> `gemini-4-hydrogen`) beserta tautan sumber rujukan. |
 | `/api/ai/url-metadata` | `POST` | `{ urlOrDoi }` | `UrlMetadataResponse` | Ekstraktor metadata aman anti-SSRF (resolusi DOI Crossref & meta tag HTML halaman artikel/modul). |
@@ -345,8 +345,10 @@ Server berkomunikasi langsung dengan **Google Gemini API** melalui SDK resmi `@g
 2. **Jalur Sintesis & Struktur Kompleks — `gemini-4-hydrogen` (`ThinkingLevel.LOW`)**:
    - Penalaran terukur dengan anggaran *thinking* minimum agar skema JSON dan sintesis lintas-catatan tetap tajam.
    - Dipakai untuk `/api/ai/zettelkasten`, `/api/ai/generate-flashcards`, dan `/api/ai/generate-syllabus`.
-3. **Jalur Transkripsi Suara — `gemini-3.5-transcribe`**:
+3. **Jalur Transkripsi Suara — generateContent multimodal (tier lite)**:
+   - Memakai router hybrid yang sama dengan endpoint AI lain (`executeAIRequest`: failover lite → synthesis, retry backoff, error bertipe 503/429/504).
    - Dikhususkan untuk `/api/ai/transcribe-audio` (`id-ID`, `en-US`, `ar-SA`) dengan batas payload audio 10 MB dan validasi daftar MIME (`audio/webm`, `audio/mp4`, `audio/ogg`, `audio/wav`).
+   - Catatan: model khusus `gemini-3.5-transcribe` HANYA tersedia lewat Interactions API; pemanggilan lewat `generateContent` mengembalikan 404 NOT_FOUND (ditemukan pada pengujian Round 2, 4 Des 2026) — jangan dipakai di jalur ini.
 4. **Ketahanan & Pengaman Kesalahan**:
    - *Exponential backoff* untuk lonjakan beban `503`/`UNAVAILABLE`, `abortSignal` ~20s untuk failover lintas model pada `429`/`404`/timeout, serta pesan diagnostik terstruktur bila `GEMINI_API_KEY` belum terpasang.
 

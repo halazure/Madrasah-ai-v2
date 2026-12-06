@@ -28,7 +28,7 @@ Sistem masukan suara monokrom lintas-perangkat yang terintegrasi di **9 titik in
 7. **Studio Menulis** (`WritingDetailPage.tsx` — menyisipkan dikte tepat pada posisi kursor aktif).
 8. **Asisten AI Zettelkasten** (`AIAssistantDialog.tsx`).
 9. **Palet Perintah Global** (`CommandPalette.tsx`).
-- **Mekanisme Hibrida**: Memanfaatkan Web Speech API (`SpeechRecognition`) untuk pratinjau transkrip instan tanpa latensi pada peramban yang mendukung, lalu otomatis beralih (*fallback*) ke perekaman `MediaRecorder` yang dikirim ke `/api/ai/transcribe-audio` (`gemini-3.5-transcribe`) untuk Safari iOS, Firefox, maupun WebView seluler.
+- **Mekanisme Hibrida**: Memanfaatkan Web Speech API (`SpeechRecognition`) untuk pratinjau transkrip instan tanpa latensi pada peramban yang mendukung, lalu otomatis beralih (*fallback*) ke perekaman `MediaRecorder` yang dikirim ke `/api/ai/transcribe-audio` (generateContent multimodal via router hybrid) untuk Safari iOS, Firefox, maupun WebView seluler.
 - **Kontrol Ergonomis**: Mendukung pengalihan bahasa cepat (`ID` / `EN` / `AR`), penghitung durasi `font-mono tabular-nums`, pembatalan aman (*cleanup* trek mikrofon saat dialog ditutup), dan penyisipan teks sadar-kursor.
 
 ### 📈 Analitik Produktivitas (`AnalyticsPage.tsx`)

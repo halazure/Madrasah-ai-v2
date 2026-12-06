@@ -44,6 +44,11 @@ Perbaikan integritas epistemik di atas fondasi Fase 1 (rincian: `docs/10_tadib_l
 
 ## 7.2 Riwayat Perubahan (Changelog)
 
+### Belum dirilis — Round 2 Pengujian Lanjutan (4 Desember 2026, branch `fix/transcribe-generatecontent-fallback`)
+Tindak lanjut pengujian 8 area yang belum teruji pada FAT 2 Des 2026 (backup restore, penolakan backup tidak valid, impor kurikulum, mobile 390×844, log konsol/jaringan, dikte suara, jalur error Gemini 503/429, endpoint AI zettelkasten).
+* **BUG — Transkripsi suara server rusak total (`server/app.ts`, `src/utils/voiceDictation.ts`)**: `/api/ai/transcribe-audio` memanggil model `gemini-3.5-transcribe` lewat `generateContent`, padahal model itu hanya tersedia lewat Interactions API — setiap panggilan gagal 404 NOT_FOUND (terbukti live: HTTP 500 dengan pesan model tidak ditemukan). Perbaikan: jalur ini sekarang memakai `executeAIRequest` (router hybrid yang sama dengan endpoint AI lain: failover lite → synthesis, retry backoff, error bertipe) dengan audio sebagai `inlineData` multimodal; helper baru `buildTranscriptionContents()` + tes regresi; respons kosong model dipetakan ke 422 `empty-audio`. Dokumen 01/03/04/05/06/07/08 diperbarui.
+* **Pengujian Round 2**: zettelkasten live 200 (sintesis koheren, 31,9 dtk); grade-flashcard 503 bertipe lalu retry 200 (`quality: 5`); validasi backup 15/15 (berkas FAT asli v2 diterima, 7 varian rusak ditolak); impor kurikulum format ekspor resmi diterima; seluruh aset produksi HTTP 200; suite unit 62 tes lolos.
+
 ### Belum dirilis — FAT Quality Hardening (Desember 2026, branch `fix/fat-quality-hardening`)
 Tindak lanjut temuan FAT 2 Desember 2026 (40 skenario: 37 PASS, 3 FAIL; verdict READY WITH LIMITATIONS) menuju pemakaian pribadi sehari-hari yang lebih stabil. Tidak ada migrasi destruktif, tidak ada perubahan format data, tidak ada perubahan konfigurasi produksi.
 * **M-1 — Gerbang duplikat pustaka (`bookMetadata.ts`, `LibraryPage.tsx`)**: ISBN berbeda yang sama-sama valid kini dianggap edisi berbeda, bukan duplikat; penyimpanan dihentikan oleh dialog konfirmasi **Batal / Buka yang Ada / Simpan sebagai Edisi Berbeda**; pratinjau non-destruktif kelompok duplikat lama di halaman Pustaka.
@@ -75,7 +80,7 @@ Tindak lanjut temuan FAT 2 Desember 2026 (40 skenario: 37 PASS, 3 FAIL; verdict 
   - **Alur Dua-Mode Terpadu (`Cari Katalog` | `Isi Manual`)**: Komponen bersama untuk `LibraryPage.tsx` dan `BookDetailPage.tsx`, disertai `CategoryPickerField.tsx` dan utilitas `src/utils/libraryPersistence.ts`.
   - **Keandalan Katalog & Jenis Materi**: Dukungan tipe `Buku`, `Kitab`, `Artikel`, `Modul`; kompresi unggah sampul lokal (`src/utils/imageCompression.ts`); penolakan sampul rusak/1×1; validasi formulir eksplisit (`noValidate`); penyaringan entri uji/spam Digital Archive; serta inferensi bahasa Indonesia dari prefiks ISBN `978602`/`978623`/`978979`.
 * **Integrasi Voice-to-Text Hibrida (`useVoiceDictation.ts` & `VoiceInputButton.tsx`)**:
-  - **Mesin Dikte Ganda**: Memadukan Web Speech API untuk transkrip instan dan *fallback* otomatis berbasis `MediaRecorder` ke `/api/ai/transcribe-audio` (`gemini-3.5-transcribe`) untuk Safari iOS/Firefox/WebView seluler.
+  - **Mesin Dikte Ganda**: Memadukan Web Speech API untuk transkrip instan dan *fallback* otomatis berbasis `MediaRecorder` ke `/api/ai/transcribe-audio` (generateContent multimodal via router hybrid) untuk Safari iOS/Firefox/WebView seluler.
   - **Cakupan 9 Titik Input**: Terintegrasi di `QuickAddDialog`, `AddNoteDialog`, `NoteDetailPage` (kutipan & konten), `BookDetailPage`, `MaterialFormBody`, `ReviewSessionPage`, `WritingDetailPage`, `AIAssistantDialog`, dan `CommandPalette`, dengan izin `"microphone"` di `metadata.json`.
 * **Penyelarasan Semantik Lokal, V2 & Ta'dib (`dataMigrationLogic.ts`)**:
   - Menambahkan timestamp `verifiedAt` pada `Relation`/`Edge`; memastikan deteksi otomatis graf selalu `verifiedBySystem: false`; menambahkan kalibrasi `reliabilityScore` pada fragmen sumber di `NoteDetailPage.tsx`; memperbaiki migrasi V2 `migrateNotesToFragments`; dan memastikan metrik cakupan indeks `Transformers.js` bekerja akurat untuk catatan & draf.
