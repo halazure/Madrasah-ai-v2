@@ -25,6 +25,7 @@ Aplikasi membutuhkan file `.env` di direktori akar untuk fitur AI sisi server. S
 | `GEMINI_MODEL` | Opsional | *Hybrid Otomatis* | Override opsional nama model Gemini (biarkan kosong agar server otomatis memilih `gemini-3.1-flash-lite` dan `gemini-4-hydrogen`). |
 | `GOOGLE_BOOKS_API_KEY` | Opsional | *Kosong* | Kunci Google Books API sisi server untuk cadangan pencarian `/api/ai/book-info` ketika kuota browser klien terkena pembatasan (*rate limit*). |
 | `APP_URL` | Opsional | *Kosong* | Alamat URL publik aplikasi Anda. |
+| `VITE_GOOGLE_DRIVE_CLIENT_ID` | Opsional (wajib untuk sinkronisasi Drive) | *Kosong* | Client ID OAuth Web (publik, bukan rahasia) untuk Google Identity Services + Drive API, scope `drive.file`. Gratis, tanpa billing. Tanpa variabel ini tombol Hubungkan Drive nonaktif. Lihat `docs/12_drive_cloud_sync.md` §12.7. |
 | `NODE_ENV` | Otomatis | `development` | Mengontrol mode jalannya aplikasi (`development` atau `production`). |
 
 ---
