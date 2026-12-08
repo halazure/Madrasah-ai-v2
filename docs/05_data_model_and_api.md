@@ -312,6 +312,22 @@ export interface Flashcard extends SyncMetadata {
 
 ---
 
+## 5.1a Format Pertukaran Space & Amplop Drive
+
+Selain backup terpadu v2, Madrasah memakai dua format JSON tambahan
+(didefinisikan di `src/utils/spaceInterchange.ts` dan
+`src/utils/driveSync.ts`, spesifikasi lengkap di
+`docs/12_drive_cloud_sync.md`):
+
+- **Amplop Drive** `madrasah-drive-sync-v1` v1 — membungkus backup v2
+  beserta stempel waktu dan device ID; dipakai untuk sinkronisasi cloud
+  Google Drive. Keputusan upload/download/konflik ada di
+  `decideSyncAction`.
+- **Pertukaran Space** `madrasah-space-v1` v1 — buku, log baca, catatan,
+  dan rencana harian antara Space "Madrasah dan NotebookLM" dan Madrasah
+  PWA. Kunci pencocokan adalah judul yang dinormalisasi; impor bersifat
+  add-only (hanya tambah, tidak pernah menimpa).
+
 ## 5.2 Antarmuka API Backend (Express Router)
 
 Aplikasi Express (`server/app.ts`, dibungkus oleh `server.ts` untuk dev/Node.js dan `api/index.ts` untuk Vercel) mengekspos **12 endpoint** aktif di bawah prefiks `/api`:

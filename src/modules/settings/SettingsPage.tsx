@@ -17,6 +17,11 @@ import {
   Key,
   Send,
   FolderCheck,
+  Cloud,
+  CloudOff,
+  LogOut,
+  Link2,
+  BookOpen,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -43,6 +48,16 @@ import {
 } from '../../store/indexedDbStorage';
 import { useKnowledgeStore } from '../../store/knowledgeStore';
 import { useSemanticSearchStore } from '../../lib/semanticSearch';
+import { useDriveSyncStore } from '../../store/driveSyncStore';
+import { getDriveClientId } from '../../lib/driveClient';
+import {
+  buildNotebookSourcePack,
+  buildSpaceInterchangeFromMadrasah,
+  mergeSpaceInterchangeIntoMadrasahPreview,
+  validateSpaceInterchange,
+  type MergePreview,
+  type SpaceInterchange,
+} from '../../utils/spaceInterchange';
 import {
   migrateNotesToFragments,
   auditAiRelationsWithSummary,
@@ -105,6 +120,26 @@ export function SettingsPage() {
   const [pendingImportSummary, setPendingImportSummary] = useState<BackupSummary | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isClearDialogOpen, setIsClearDialogOpen] = useState(false);
+
+  // Sinkronisasi cloud Google Drive (docs/12_drive_cloud_sync.md).
+  const driveStatus = useDriveSyncStore((state) => state.status);
+  const driveAccountEmail = useDriveSyncStore((state) => state.accountEmail);
+  const driveLastSyncAt = useDriveSyncStore((state) => state.lastSyncAt);
+  const driveFolderName = useDriveSyncStore((state) => state.folderName);
+  const driveUsedAppFolder = useDriveSyncStore((state) => state.usedAppFolder);
+  const driveConflict = useDriveSyncStore((state) => state.conflict);
+  const driveErrorMessage = useDriveSyncStore((state) => state.errorMessage);
+  const driveAutoSyncEnabled = useDriveSyncStore((state) => state.autoSyncEnabled);
+  const [isDriveBusy, setIsDriveBusy] = useState(false);
+  const [driveStatusText, setDriveStatusText] = useState<string | null>(null);
+
+  // Pertukaran Space (format madrasah-space-v1, add-only).
+  const [spaceExportStatus, setSpaceExportStatus] = useState<string | null>(null);
+  const [spaceImportStatus, setSpaceImportStatus] = useState<string | null>(null);
+  const [notebookPackStatus, setNotebookPackStatus] = useState<string | null>(null);
+  const [pendingSpaceInterchange, setPendingSpaceInterchange] = useState<SpaceInterchange | null>(null);
+  const [pendingSpacePreview, setPendingSpacePreview] = useState<MergePreview | null>(null);
+  const [isImportingSpace, setIsImportingSpace] = useState(false);
 
   const refreshDiagnostics = useCallback(async () => {
     setIsLoadingDiagnostics(true);
@@ -311,6 +346,212 @@ export function SettingsPage() {
       });
     } finally {
       setIsIndexing(false);
+    }
+  };
+
+  const handleDriveSignIn = async () => {
+    setIsDriveBusy(true);
+    try {
+      await useDriveSyncStore.getState().signIn();
+      setDriveStatusText('Google Drive terhubung.');
+      addToast({ type: 'success', message: 'Google Drive terhubung.' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menghubungkan Google Drive.';
+      setDriveStatusText(msg);
+      addToast({ type: 'error', message: msg });
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleDriveSync = async () => {
+    setIsDriveBusy(true);
+    try {
+      await useDriveSyncStore.getState().syncNow();
+      const next = useDriveSyncStore.getState();
+      if (next.status === 'conflict') {
+        setDriveStatusText('Konflik: lokal dan Drive sama-sama berubah. Pilih salah satu di bawah — tidak ada yang ditimpa diam-diam.');
+      } else if (next.status === 'up-to-date') {
+        setDriveStatusText('Sinkronisasi Drive selesai.');
+        addToast({ type: 'success', message: 'Sinkronisasi Drive selesai.' });
+        await refreshDiagnostics();
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyinkronkan Drive.';
+      setDriveStatusText(msg);
+      addToast({ type: 'error', message: msg });
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleDriveSignOut = () => {
+    useDriveSyncStore.getState().signOut();
+    setDriveStatusText('Google Drive diputuskan. Data lokal tetap tersimpan di perangkat ini.');
+  };
+
+  const handleResolveConflictKeepLocal = async () => {
+    setIsDriveBusy(true);
+    try {
+      await useDriveSyncStore.getState().resolveConflictKeepLocal();
+      setDriveStatusText('Konflik diselesaikan: versi lokal diunggah, versi Drive disimpan sebagai salinan konflik.');
+      addToast({ type: 'success', message: 'Versi lokal dipakai; salinan konflik Drive tersimpan.' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyelesaikan konflik.';
+      setDriveStatusText(msg);
+      addToast({ type: 'error', message: msg });
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleResolveConflictKeepRemote = async () => {
+    setIsDriveBusy(true);
+    try {
+      await useDriveSyncStore.getState().resolveConflictKeepRemote();
+      setDriveStatusText('Konflik diselesaikan: versi Drive dipulihkan, versi lokal disimpan sebagai salinan konflik. Memuat ulang...');
+      addToast({ type: 'success', message: 'Versi Drive dipulihkan. Memuat ulang aplikasi...' });
+      setTimeout(() => {
+        window.location.reload();
+      }, 1000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyelesaikan konflik.';
+      setDriveStatusText(msg);
+      addToast({ type: 'error', message: msg });
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleExportSpaceInterchange = () => {
+    try {
+      const library = useLibraryStore.getState();
+      const notesStore = useNotesStore.getState();
+      const payload = buildSpaceInterchangeFromMadrasah({
+        books: library.books,
+        notes: notesStore.notes,
+        readingLogs: library.readingLogs,
+        authors: library.authors,
+      });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      saveAs(blob, `madrasah-space-v1-${new Date().toISOString().split('T')[0]}.json`);
+      setSpaceExportStatus(`Diekspor: ${payload.books.length} buku, ${payload.notes.length} catatan, ${payload.readingLogs.length} log baca.`);
+      addToast({ type: 'success', message: 'Format pertukaran Space berhasil diekspor.' });
+      setTimeout(() => setSpaceExportStatus(null), 5000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengekspor format Space.';
+      setSpaceExportStatus(msg);
+      addToast({ type: 'error', message: msg });
+    }
+  };
+
+  const handleSpaceImportFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const json = String(event.target?.result || '');
+        const interchange = validateSpaceInterchange(json);
+        const library = useLibraryStore.getState();
+        const notesStore = useNotesStore.getState();
+        const preview = mergeSpaceInterchangeIntoMadrasahPreview(
+          interchange,
+          library.books,
+          notesStore.notes,
+          library.readingLogs
+        );
+        setPendingSpaceInterchange(interchange);
+        setPendingSpacePreview(preview);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Format pertukaran Space tidak valid.';
+        setSpaceImportStatus(`Gagal: ${msg}`);
+        addToast({ type: 'error', message: msg });
+        setTimeout(() => setSpaceImportStatus(null), 5000);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const confirmSpaceImport = async () => {
+    if (!pendingSpaceInterchange || !pendingSpacePreview) return;
+    setIsImportingSpace(true);
+    try {
+      const library = useLibraryStore.getState();
+      const notesStore = useNotesStore.getState();
+      const bookIdByTitle = new Map(
+        library.books.map((book) => [book.title.trim().toLowerCase(), book.id])
+      );
+      for (const book of pendingSpacePreview.booksToAdd) {
+        const id = library.addBook({
+          title: book.title,
+          authorId: null,
+          categoryId: null,
+          status: book.status,
+          progress: book.totalPages > 0 ? Math.round((book.currentPage / book.totalPages) * 100) : 0,
+          totalPages: book.totalPages,
+        });
+        bookIdByTitle.set(book.title.trim().toLowerCase(), id);
+      }
+      for (const note of pendingSpacePreview.notesToAdd) {
+        const sourceId = note.bookTitle ? bookIdByTitle.get(note.bookTitle.trim().toLowerCase()) ?? null : null;
+        notesStore.addNote({
+          title: note.title,
+          content: note.content,
+          type: 'literature',
+          status: 'unprocessed',
+          sourceId,
+          folderId: null,
+          tags: [],
+        });
+      }
+      for (const log of pendingSpacePreview.readingLogsToAdd) {
+        const bookId = bookIdByTitle.get(log.bookTitle.trim().toLowerCase());
+        if (!bookId) continue;
+        library.addReadingLog({
+          bookId,
+          date: Date.parse(log.date),
+          pagesRead: log.pagesRead,
+          startPage: log.pageFrom,
+          endPage: log.pageTo,
+        });
+      }
+      const added = pendingSpacePreview.booksToAdd.length + pendingSpacePreview.notesToAdd.length + pendingSpacePreview.readingLogsToAdd.length;
+      setPendingSpaceInterchange(null);
+      setPendingSpacePreview(null);
+      setSpaceImportStatus(`Berhasil menambahkan ${added} item dari Space (yang sudah ada dilewati, tidak ada yang ditimpa).`);
+      addToast({ type: 'success', message: `Impor Space selesai: ${added} item baru ditambahkan.` });
+      await refreshDiagnostics();
+      setTimeout(() => setSpaceImportStatus(null), 6000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengimpor format Space.';
+      setSpaceImportStatus(`Gagal: ${msg}`);
+      addToast({ type: 'error', message: msg });
+    } finally {
+      setIsImportingSpace(false);
+    }
+  };
+
+  const handleExportNotebookPack = () => {
+    try {
+      const library = useLibraryStore.getState();
+      const notesStore = useNotesStore.getState();
+      const pack = buildNotebookSourcePack({
+        phaseName: 'Fase 1 — Pondasi',
+        books: library.books,
+        notes: notesStore.notes,
+        authors: library.authors,
+      });
+      const blob = new Blob([pack], { type: 'text/markdown' });
+      saveAs(blob, 'paket-notebooklm-fase-1.md');
+      setNotebookPackStatus('Paket sumber NotebookLM diunduh. Unggah berkas ini sebagai sumber pertama di notebook fase tersebut.');
+      addToast({ type: 'success', message: 'Paket sumber NotebookLM berhasil diunduh.' });
+      setTimeout(() => setNotebookPackStatus(null), 6000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat paket NotebookLM.';
+      setNotebookPackStatus(msg);
+      addToast({ type: 'error', message: msg });
     }
   };
 
@@ -602,6 +843,180 @@ export function SettingsPage() {
                 <span aria-hidden="true">·</span>
                 <span>Relasi: {diagnostics.breakdown.relations}</span>
               </div>
+            )}
+          </div>
+        </section>
+
+        {/* Sinkronisasi Cloud — Google Drive */}
+        <section className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <Cloud className="w-5 h-5 text-gray-500" />
+            <h2 className="text-lg font-medium text-gray-900 font-display">Sinkronisasi Cloud — Google Drive</h2>
+          </div>
+          <div className="p-6 space-y-6">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Data lokal di perangkat ini tetap sumber kebenaran dan tetap bisa dipakai tanpa internet. Google Drive hanya menyimpan salinan cloud
+              dari backup terpadu JSON v2, supaya data yang sama bisa dibuka di HP dan laptop. Scope Drive seminimal mungkin (<span className="font-mono text-xs">drive.file</span>):
+              aplikasi hanya melihat berkas yang ia buat sendiri.
+            </p>
+
+            {!getDriveClientId() && (
+              <p className="text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
+                Client ID Google Drive belum diatur di deployment. Atur <span className="font-mono">VITE_GOOGLE_DRIVE_CLIENT_ID</span> (OAuth client, gratis,
+                tanpa billing) di Vercel, lalu deploy ulang. Panduan lengkap: <span className="font-mono">docs/12_drive_cloud_sync.md</span>.
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50">
+                <p className="text-xs text-gray-500 mb-1">Status Drive</p>
+                <p className="text-sm font-semibold text-gray-900 font-mono">
+                  {driveStatus === 'not-configured' && 'Belum diatur'}
+                  {driveStatus === 'signed-out' && 'Belum terhubung'}
+                  {driveStatus === 'signed-in' && 'Terhubung'}
+                  {driveStatus === 'syncing' && 'Menyinkronkan...'}
+                  {driveStatus === 'up-to-date' && 'Tersinkron'}
+                  {driveStatus === 'conflict' && 'Konflik'}
+                  {driveStatus === 'error' && 'Galat'}
+                  {driveStatus === 'idle' && 'Siap'}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1 font-mono tabular-nums">
+                  {driveAccountEmail ? driveAccountEmail : 'akun egisetia8.8.8@gmail.com'}
+                </p>
+              </div>
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50">
+                <p className="text-xs text-gray-500 mb-1">Sinkronisasi Terakhir</p>
+                <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums">
+                  {driveLastSyncAt ? new Date(driveLastSyncAt).toLocaleString('id-ID') : '—'}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1 font-mono">
+                  {driveFolderName ? `Folder: ${driveFolderName}` : 'Folder: belum dibuat'}
+                  {driveUsedAppFolder ? ' (folder aplikasi)' : ''}
+                </p>
+              </div>
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50">
+                <p className="text-xs text-gray-500 mb-1">Unggah Otomatis</p>
+                <label className="flex items-center gap-2 text-sm text-gray-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={driveAutoSyncEnabled}
+                    onChange={(e) => useDriveSyncStore.getState().setAutoSyncEnabled(e.target.checked)}
+                    className="h-5 w-5 accent-gray-900"
+                  />
+                  <span>Unggah 30 detik setelah ada perubahan</span>
+                </label>
+                <p className="text-[11px] text-gray-500 mt-1">Tombol Sinkronkan di bawah selalu tersedia, apa pun pengaturan ini.</p>
+              </div>
+            </div>
+
+            {driveConflict && (
+              <div className="p-4 rounded-xl border border-gray-300 bg-gray-100 space-y-3">
+                <h3 className="font-medium text-gray-900 flex items-center gap-1.5 text-sm">
+                  <AlertTriangle className="w-4 h-4 text-gray-700" /> Konflik Sinkronisasi
+                </h3>
+                <p className="text-xs text-gray-600">
+                  Lokal berubah {new Date(driveConflict.localTimestamp).toLocaleString('id-ID')} dan Drive berubah{' '}
+                  {new Date(driveConflict.remoteTimestamp).toLocaleString('id-ID')}. Tidak ada yang ditimpa diam-diam — pilih salah satu, versi yang
+                  kalah disimpan sebagai salinan konflik di Drive.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <Button type="button" onClick={handleResolveConflictKeepLocal} disabled={isDriveBusy} className="gap-2 h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white">
+                    <Upload className="w-4 h-4" /> Pakai Versi Lokal
+                  </Button>
+                  <Button type="button" onClick={handleResolveConflictKeepRemote} disabled={isDriveBusy} variant="outline" className="gap-2 h-11 md:h-9 rounded-xl border-gray-200 text-gray-900 hover:bg-gray-50">
+                    <Download className="w-4 h-4" /> Pakai Versi Drive
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              {driveStatus === 'signed-out' || driveStatus === 'not-configured' ? (
+                <Button type="button" onClick={handleDriveSignIn} disabled={isDriveBusy || !getDriveClientId()} className="gap-2 h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white">
+                  <Cloud className="w-4 h-4" /> Hubungkan Google Drive
+                </Button>
+              ) : (
+                <>
+                  <Button type="button" onClick={handleDriveSync} disabled={isDriveBusy} className="gap-2 h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white">
+                    <RefreshCw className={`w-4 h-4 ${isDriveBusy ? 'animate-spin' : ''}`} />
+                    {isDriveBusy ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
+                  </Button>
+                  <Button type="button" onClick={handleDriveSignOut} disabled={isDriveBusy} variant="outline" className="gap-2 h-11 md:h-9 rounded-xl border-gray-200 text-gray-900 hover:bg-gray-50">
+                    <LogOut className="w-4 h-4" /> Putuskan Drive
+                  </Button>
+                </>
+              )}
+            </div>
+            {(driveStatusText || driveErrorMessage) && (
+              <p className="text-xs text-gray-800 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> {driveStatusText || driveErrorMessage}
+              </p>
+            )}
+            <p className="text-xs text-gray-500">
+              Sebelum memulihkan versi Drive, data lokal selalu dicadangkan dulu ke Drive sebagai berkas berversi — jadi pemulihan tidak pernah
+              menghapus data lokal tanpa jejak.
+            </p>
+          </div>
+        </section>
+
+        {/* Pertukaran Space & Paket NotebookLM */}
+        <section className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
+            <Link2 className="w-5 h-5 text-gray-500" />
+            <h2 className="text-lg font-medium text-gray-900 font-display">Space &amp; NotebookLM</h2>
+          </div>
+          <div className="p-6 space-y-6">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Space &ldquo;Madrasah dan NotebookLM&rdquo; dan Madrasah PWA bertukar data lewat format <span className="font-mono text-xs">madrasah-space-v1</span>.
+              Impor hanya menambah yang belum ada — buku, catatan, dan log baca yang sudah ada dilewati, tidak ada yang ditimpa atau dihapus.
+              NotebookLM tetap manual: tidak ada API NotebookLM, jadi paket sumber di bawah diunggah tangan ke notebook fase yang bersangkutan.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="font-medium text-gray-900 text-sm mb-1">Ekspor ke Space</h3>
+                  <p className="text-xs text-gray-500">Unduh progres buku, catatan, dan log baca sebagai JSON format Space.</p>
+                </div>
+                <div>
+                  <Button type="button" onClick={handleExportSpaceInterchange} className="w-full gap-2 h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white">
+                    <Download className="w-4 h-4" /> Ekspor Format Space
+                  </Button>
+                  {spaceExportStatus && <p className="text-xs mt-2 text-gray-800">{spaceExportStatus}</p>}
+                </div>
+              </div>
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="font-medium text-gray-900 text-sm mb-1">Impor dari Space</h3>
+                  <p className="text-xs text-gray-500">Unggah JSON format Space. Pratinjau dulu, baru tambahkan yang belum ada.</p>
+                </div>
+                <div>
+                  <div className="relative">
+                    <input type="file" accept=".json,application/json" onChange={handleSpaceImportFileSelect} aria-label="Pilih berkas JSON format Space" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                    <Button type="button" variant="outline" className="w-full gap-2 h-11 md:h-9 rounded-xl border-gray-200 text-gray-900 hover:bg-gray-100 pointer-events-none">
+                      <Upload className="w-4 h-4" /> Pilih File Space JSON
+                    </Button>
+                  </div>
+                  {spaceImportStatus && <p className="text-xs mt-2 text-gray-800">{spaceImportStatus}</p>}
+                </div>
+              </div>
+              <div className="p-4 rounded-xl border border-gray-200 bg-gray-50 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="font-medium text-gray-900 text-sm mb-1">Paket NotebookLM</h3>
+                  <p className="text-xs text-gray-500">Unduh paket sumber fase ini (instruksi + template + 5 prompt perisai) untuk diunggah ke NotebookLM.</p>
+                </div>
+                <div>
+                  <Button type="button" onClick={handleExportNotebookPack} variant="outline" className="w-full gap-2 h-11 md:h-9 rounded-xl border-gray-200 text-gray-900 hover:bg-gray-100">
+                    <BookOpen className="w-4 h-4" /> Unduh Paket NotebookLM
+                  </Button>
+                  {notebookPackStatus && <p className="text-xs mt-2 text-gray-800">{notebookPackStatus}</p>}
+                </div>
+              </div>
+            </div>
+            {driveStatus === 'signed-out' && (
+              <p className="text-xs text-gray-500 flex items-center gap-1.5">
+                <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Tip: setelah menghubungkan Drive di atas, berkas format Space ini juga bisa disimpan di folder Drive yang sama agar HP dan laptop memakai berkas yang sama.</span>
+              </p>
             )}
           </div>
         </section>
@@ -1022,6 +1437,49 @@ export function SettingsPage() {
             className="h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white"
           >
             {isImporting ? 'Memulihkan...' : 'Pulihkan Data Sekarang'}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Dialog Konfirmasi Pratinjau Impor Space */}
+      <Dialog
+        open={Boolean(pendingSpacePreview)}
+        onOpenChange={(open) => {
+          if (!open && !isImportingSpace) {
+            setPendingSpaceInterchange(null);
+            setPendingSpacePreview(null);
+          }
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 font-display">
+            <FolderCheck className="w-5 h-5 text-gray-800" />
+            Konfirmasi Impor dari Space
+          </DialogTitle>
+        </DialogHeader>
+        <DialogContent>
+          {pendingSpacePreview && (
+            <div className="space-y-4">
+              <p className="text-sm text-gray-600">
+                Hanya yang belum ada yang ditambahkan. Tidak ada buku, catatan, atau log baca yang ditimpa atau dihapus.
+              </p>
+              <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs font-mono text-gray-700 tabular-nums">
+                <div className="flex justify-between"><span className="text-gray-500">Buku baru</span><span>{pendingSpacePreview.booksToAdd.length} (dilewati {pendingSpacePreview.skippedBooks})</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">Catatan baru</span><span>{pendingSpacePreview.notesToAdd.length} (dilewati {pendingSpacePreview.skippedNotes})</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">Log baca baru</span><span>{pendingSpacePreview.readingLogsToAdd.length} (dilewati {pendingSpacePreview.skippedReadingLogs})</span></div>
+              </div>
+              <p className="text-xs text-gray-500">
+                Catatan Space jenis pertanyaan masuk sebagai catatan berjudul &ldquo;[Pertanyaan untuk guru]&rdquo; agar tetap dibawa ke guru, bukan diputuskan sendiri.
+              </p>
+            </div>
+          )}
+        </DialogContent>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={isImportingSpace} onClick={() => { setPendingSpaceInterchange(null); setPendingSpacePreview(null); }} className="h-11 md:h-9 rounded-xl">
+            Batal
+          </Button>
+          <Button type="button" disabled={isImportingSpace} onClick={confirmSpaceImport} className="h-11 md:h-9 rounded-xl bg-gray-900 hover:bg-gray-800 text-white">
+            {isImportingSpace ? 'Menambahkan...' : 'Tambahkan yang Baru'}
           </Button>
         </DialogFooter>
       </Dialog>
