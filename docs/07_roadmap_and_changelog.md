@@ -44,6 +44,10 @@ Perbaikan integritas epistemik di atas fondasi Fase 1 (rincian: `docs/10_tadib_l
 
 ## 7.2 Riwayat Perubahan (Changelog)
 
+### Visualisasi Neuron Graf Pengetahuan (1 Januari 2027, branch `feat/graph-neuron`)
+- Graf Pengetahuan digambar ulang mengikuti visualisasi neuron otak manusia dalam palet slate monokrom: soma bergradien dengan nukleus, dendrit bercabang deterministik per id simpul, akson melengkung dengan bouton sinaptik sebagai penanda arah (menggantikan garis lurus dan mata panah), serta pulsa sinyal menyusuri akson (maksimal 48, menghormati `prefers-reduced-motion`).
+- Kerapian layout: ukuran soma menurut derajat relasi, jangkar wilayah lembut per tipe simpul, jarak tautan dan gaya tolak dikencangkan, hover/pilih meredupkan jaringan di luar fokus. Geometri murni di `src/utils/graphNeuron.ts` dengan unit test; logika bisnis graf (filter, pencarian, penautan otomatis, relasi AI putus-putus) tidak berubah.
+
 ### Belum dirilis — Mode Scan untuk Upload Sampul Buku (6 Desember 2026, branch `feat/cover-scan-mode`)
 Foto sampul hasil jepretan HP diubah menjadi terlihat seperti scan nyata — koreksi perspektif, perataan cahaya, dan potong tepi — bukan sekadar upscale. Penyebab sampul lama kurang tajam: `compressCoverImageFile` mengecilkan sampul ke lebar 360px (kini 900px untuk jalur unggah biasa). Sepenuhnya open source dan gratis, tanpa Gemini/AI berbayar.
 * **Pipeline client-side (`scanCover.ts`)**: warp perspektif dari 4 titik sudut (homografi + sampling bilinear, chunked per blok baris agar UI tidak nge-freeze), perataan pencahayaan (iluminasi latar via downscale + blur, dibagi per kanal), auto-levels (persentil 1–99), unsharp mask ringan; output 1200×1600 (3:4) WebP kualitas 0.9. Koreksi orientasi EXIF dibaca dan diterapkan saat foto dimuat. Fungsi murni (homografi, auto-levels, EXIF, orientasi, aspek) tercakup tes unit.
