@@ -14,6 +14,15 @@ import { useKnowledgeStore } from "../../store/knowledgeStore"
 import { useToastStore } from "../../store/toastStore"
 import { runAutoLinker, autoLinkSingleEntity } from "../../utils/autoLinker"
 import { cn } from "../../utils/cn"
+import {
+  axonCurveSign,
+  axonGeometry,
+  dendritePaths,
+  dendriteReach,
+  hashSeed,
+  nodeRadiusForDegree,
+  pulseDuration,
+} from "../../utils/graphNeuron"
 import { MarkdownRenderer } from "../../components/ui/MarkdownRenderer"
 
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge"
@@ -38,6 +47,10 @@ interface GraphNodeDatum extends d3.SimulationNodeDatum {
   id: string
   label: string
   type: string
+  /** Jumlah relasi — menentukan ukuran soma. */
+  degree: number
+  /** Radius soma hasil nodeRadiusForDegree. */
+  radius: number
 }
 
 interface GraphLinkDatum extends d3.SimulationLinkDatum<GraphNodeDatum> {
@@ -46,24 +59,42 @@ interface GraphLinkDatum extends d3.SimulationLinkDatum<GraphNodeDatum> {
   createdBy?: string
   verifiedBySystem?: boolean
   confidenceScore?: number
+  /** Arah lengkung akson, stabil per sisi. */
+  curveSign: 1 | -1
+  /** Opasitas dasar grup sisi (relasi AI belum terverifikasi lebih samar). */
+  baseOpacity: number
+  /** Ketebalan dasar akson. */
+  baseWidth: number
+  /** Putus-putus untuk relasi AI yang belum diverifikasi manusia. */
+  dashed: boolean
 }
 
-/** Radius lingkaran simpul per tipe (konsep lebih besar). */
-const NODE_RADIUS: Record<string, number> = { concept: 24 }
-const DEFAULT_NODE_RADIUS = 18
-function nodeRadiusOf(d: GraphNodeDatum): number {
-  return NODE_RADIUS[d.type] ?? DEFAULT_NODE_RADIUS
+/** Palet soma neuron per tipe (slate, sesuai AGENTS.md §1): tepi & pusat gradien. */
+const NODE_COLORS: Record<string, { base: string; light: string }> = {
+  note: { base: '#111827', light: '#4b5563' },
+  project: { base: '#1f2937', light: '#6b7280' },
+  writing: { base: '#374151', light: '#9ca3af' },
+  book: { base: '#4b5563', light: '#aeb6c2' },
+  concept: { base: '#6b7280', light: '#c3c9d1' },
+  source_fragment: { base: '#71717a', light: '#c4c4cc' },
+  author: { base: '#9ca3af', light: '#d8dce1' },
+}
+const DEFAULT_NODE_COLORS = { base: '#6b7280', light: '#c3c9d1' }
+function nodeColorsOf(type: string): { base: string; light: string } {
+  return NODE_COLORS[type] ?? DEFAULT_NODE_COLORS
 }
 
-/** Warna isi lingkaran simpul (palet slate, sesuai AGENTS.md §1). */
-const NODE_FILL: Record<string, string> = {
-  note: '#111827',
-  project: '#1f2937',
-  writing: '#374151',
-  book: '#4b5563',
-  concept: '#6b7280',
-  source_fragment: '#71717a',
-  author: '#9ca3af',
+/** Warna akson per jenis relasi; bouton memakai warna lebih tegas. */
+const EDGE_COLORS: Record<string, string> = {
+  contradicts: '#111827',
+  supports: '#4b5563',
+  expands_on: '#6b7280',
+}
+function edgeColorOf(label?: string): string {
+  return (label && EDGE_COLORS[label]) || '#aeb6c2'
+}
+function boutonColorOf(label?: string): string {
+  return (label && EDGE_COLORS[label]) || '#6b7280'
 }
 
 /** Label simpul hanya tampil penuh bila zoom >= ambang ini (atau simpul penting). */
@@ -114,7 +145,7 @@ function createLabelSeparationForce(
       const d = nodes[i]
       boxes[i] = {
         x: d.x ?? 0,
-        y: (d.y ?? 0) + nodeRadiusOf(d) + 12,
+        y: (d.y ?? 0) + d.radius + 12,
         w: Math.max(measureLabelWidth(displayLabel(d)), 28),
         h: 16,
         node: d,
@@ -378,29 +409,20 @@ export function KnowledgeGraphPage() {
     svg.selectAll("*").remove()
     svg.attr("width", width).attr("height", height)
 
-    // Setup markers
-    const markerColors: Record<string, string> = {
-      default: "#9ca3af",
-      contradicts: "#111827",
-      supports: "#4b5563",
-      expands_on: "#6b7280"
-    };
-
-    Object.entries(markerColors).forEach(([key, color]) => {
-      svg.append("defs").append("marker")
-        .attr("id", `arrowhead-${key}`)
-        .attr("viewBox", "-0 -5 10 10")
-        .attr("refX", 25)
-        .attr("refY", 0)
-        .attr("orient", "auto")
-        .attr("markerWidth", 6)
-        .attr("markerHeight", 6)
-        .attr("xoverflow", "visible")
-        .append("svg:path")
-        .attr("d", "M 0,-5 L 10 ,0 L 0,5")
-        .attr("fill", color)
-        .style("stroke", "none");
-    });
+    // Gradien soma per tipe: pusat terang ke tepi gelap, seperti badan sel.
+    const defs = svg.append("defs")
+    Object.entries(NODE_COLORS).forEach(([type, colors]) => {
+      const gradient = defs.append("radialGradient")
+        .attr("id", `soma-${type}`)
+        .attr("cx", "38%").attr("cy", "34%").attr("r", "75%")
+      gradient.append("stop").attr("offset", "0%").attr("stop-color", colors.light)
+      gradient.append("stop").attr("offset", "100%").attr("stop-color", colors.base)
+    })
+    const defaultGradient = defs.append("radialGradient")
+      .attr("id", "soma-default")
+      .attr("cx", "38%").attr("cy", "34%").attr("r", "75%")
+    defaultGradient.append("stop").attr("offset", "0%").attr("stop-color", DEFAULT_NODE_COLORS.light)
+    defaultGradient.append("stop").attr("offset", "100%").attr("stop-color", DEFAULT_NODE_COLORS.base)
 
     // Setup zoom — skala disimpan di ref agar visibilitas label mengikutinya.
     const zoom = d3.zoom<SVGSVGElement, unknown>()
@@ -415,35 +437,81 @@ export function KnowledgeGraphPage() {
 
     const g = svg.append("g")
 
-    // Data: posisi awal deterministik (spiral phyllotaxis sudut emas),
-    // posisi simpul yang sudah dikenal dipakai ulang dari ref.
+    // Derajat simpul menentukan ukuran soma: hub besar, daun kecil.
+    const degreeOf = new Map<string, number>()
+    edges.forEach((e) => {
+      degreeOf.set(e.source, (degreeOf.get(e.source) ?? 0) + 1)
+      degreeOf.set(e.target, (degreeOf.get(e.target) ?? 0) + 1)
+    })
+
+    // Jangkar wilayah per tipe (seperti region otak): tarikan lembut agar
+    // tipe yang sama mengelompok rapi tanpa melawan gaya tautan.
+    const regionRadius = Math.min(width, height) * 0.3
+    const anchorOf = (type: string): { x: number; y: number; strength: number } => {
+      switch (type) {
+        case 'concept': return { x: cx, y: cy, strength: 0.055 }
+        case 'book': return { x: cx - regionRadius * 0.9, y: cy - regionRadius * 0.4, strength: 0.035 }
+        case 'author': return { x: cx - regionRadius, y: cy + regionRadius * 0.5, strength: 0.035 }
+        case 'note': return { x: cx + regionRadius * 0.9, y: cy - regionRadius * 0.5, strength: 0.035 }
+        case 'writing': return { x: cx + regionRadius, y: cy + regionRadius * 0.4, strength: 0.035 }
+        case 'project': return { x: cx + regionRadius * 0.15, y: cy + regionRadius, strength: 0.035 }
+        case 'source_fragment': return { x: cx - regionRadius * 0.2, y: cy - regionRadius, strength: 0.035 }
+        default: return { x: cx, y: cy, strength: 0.02 }
+      }
+    }
+
+    // Data: posisi awal deterministik di sekitar jangkar tipenya (spiral
+    // phyllotaxis sudut emas), posisi simpul yang sudah dikenal dipakai
+    // ulang dari ref agar layout tidak ter-reset.
     const currentIds = new Set(nodes.map((n) => n.id))
     positionsRef.current.forEach((_pos, id) => {
       if (!currentIds.has(id)) positionsRef.current.delete(id)
     })
     const graphNodes: GraphNodeDatum[] = nodes.map((d, i) => {
+      const degree = degreeOf.get(d.id) ?? 0
+      const radius = nodeRadiusForDegree(d.type, degree)
       const stored = positionsRef.current.get(d.id)
-      if (stored) return { id: d.id, label: d.label, type: d.type, x: stored.x, y: stored.y }
+      if (stored) return { id: d.id, label: d.label, type: d.type, degree, radius, x: stored.x, y: stored.y }
+      const anchor = anchorOf(d.type)
       const angle = i * 2.399963229728653
-      const radius = 48 * Math.sqrt(i + 1)
-      return { id: d.id, label: d.label, type: d.type, x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) }
+      const spread = 34 * Math.sqrt(i + 1)
+      return {
+        id: d.id, label: d.label, type: d.type, degree, radius,
+        x: anchor.x + spread * Math.cos(angle),
+        y: anchor.y + spread * Math.sin(angle),
+      }
     })
-    const graphLinks: GraphLinkDatum[] = edges.map((d) => ({
-      id: d.id,
-      source: d.source,
-      target: d.target,
-      label: d.label,
-      createdBy: d.createdBy,
-      verifiedBySystem: d.verifiedBySystem,
-      confidenceScore: d.confidenceScore,
-    }))
+    const graphLinks: GraphLinkDatum[] = edges.map((d) => {
+      const unverifiedAi = d.createdBy === 'ai_agent' && !d.verifiedBySystem
+      const score = typeof d.confidenceScore === 'number' ? d.confidenceScore : 0.7
+      return {
+        id: d.id,
+        source: d.source,
+        target: d.target,
+        label: d.label,
+        createdBy: d.createdBy,
+        verifiedBySystem: d.verifiedBySystem,
+        confidenceScore: d.confidenceScore,
+        curveSign: axonCurveSign(d.id),
+        // Logika visual lama dipertahankan: relasi AI belum terverifikasi
+        // putus-putus dan lebih transparan sebanding skor keyakinan.
+        baseOpacity: unverifiedAi ? Math.max(0.3, score * 0.55) : 0.85,
+        baseWidth: unverifiedAi ? 1.2 : d.label ? 2 : 1.6,
+        dashed: unverifiedAi,
+      }
+    })
 
-    // Simulasi: gaya lebih kuat untuk graf padat + tabrakan sadar-label.
+    // Simulasi: tautan, tolak-menolak, jangkar wilayah, tabrakan soma +
+    // ruang dendrit, dan pemisah label.
     const simulation = d3.forceSimulation<GraphNodeDatum, GraphLinkDatum>(graphNodes)
-      .force("link", d3.forceLink<GraphNodeDatum, GraphLinkDatum>(graphLinks).id((d) => d.id).distance(110).strength(0.8))
-      .force("charge", d3.forceManyBody<GraphNodeDatum>().strength(-450).distanceMax(520))
+      .force("link", d3.forceLink<GraphNodeDatum, GraphLinkDatum>(graphLinks).id((d) => d.id)
+        .distance((d) => 74 + linkEndpoint(d.source).radius + linkEndpoint(d.target).radius)
+        .strength(0.65))
+      .force("charge", d3.forceManyBody<GraphNodeDatum>().strength(-350).distanceMax(520))
       .force("center", d3.forceCenter<GraphNodeDatum>(cx, cy))
-      .force("collide", d3.forceCollide<GraphNodeDatum>().radius((d) => nodeRadiusOf(d) + 12).strength(0.9).iterations(3))
+      .force("regionX", d3.forceX<GraphNodeDatum>((d) => anchorOf(d.type).x).strength((d) => anchorOf(d.type).strength))
+      .force("regionY", d3.forceY<GraphNodeDatum>((d) => anchorOf(d.type).y).strength((d) => anchorOf(d.type).strength))
+      .force("collide", d3.forceCollide<GraphNodeDatum>().radius((d) => d.radius + 15).strength(0.9).iterations(3))
       .force("label", createLabelSeparationForce(graphNodes))
       .alphaDecay(0.03)
       .alphaMin(0.005)
@@ -468,63 +536,82 @@ export function KnowledgeGraphPage() {
         event.subject.fy = null
       })
 
-    // Edges
+    // Akson: selubung lebar samar + serabut utama melengkung + bouton
+    // sinaptik di ujung tujuan (arah relasi) + label + pulsa sinyal.
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const pulseEdgeIds = new Set(
+      [...graphLinks]
+        .sort((a, b) => Number(Boolean(b.label)) - Number(Boolean(a.label)) || hashSeed(a.id) - hashSeed(b.id))
+        .slice(0, 48)
+        .map((d) => d.id)
+    )
+
     const linkGroup = g.append("g")
       .selectAll("g")
       .data(graphLinks)
       .join("g")
+      .attr("class", "edge-group")
+      .attr("opacity", (d) => d.baseOpacity)
 
-    const link = linkGroup.append("line")
-      .attr("stroke", (d) => {
-        if (d.label === 'contradicts') return markerColors.contradicts;
-        if (d.label === 'supports') return markerColors.supports;
-        if (d.label === 'expands_on') return markerColors.expands_on;
-        return "#e5e7eb";
-      })
-      .attr("stroke-opacity", (d) => {
-        if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
-          const score = typeof d.confidenceScore === 'number' ? d.confidenceScore : 0.7;
-          return Math.max(0.25, score * 0.45);
-        }
-        return 0.7;
-      })
-      .attr("stroke-width", (d) => {
-        if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
-          return 1.2;
-        }
-        return d.label ? 2 : 1.5;
-      })
-      .attr("stroke-dasharray", (d) => {
-        if (d.createdBy === 'ai_agent' && !d.verifiedBySystem) {
-          return "4,4";
-        }
-        return "none";
-      })
-      .attr("marker-end", (d) => {
-        if (d.label === 'contradicts') return `url(#arrowhead-contradicts)`;
-        if (d.label === 'supports') return `url(#arrowhead-supports)`;
-        if (d.label === 'expands_on') return `url(#arrowhead-expands_on)`;
-        return `url(#arrowhead-default)`;
-      });
+    linkGroup.append("path")
+      .attr("class", "axon-sheath")
+      .attr("fill", "none")
+      .attr("stroke", (d) => edgeColorOf(d.label))
+      .attr("stroke-opacity", 0.1)
+      .attr("stroke-width", (d) => d.baseWidth + 3.5)
+      .attr("stroke-linecap", "round")
+      .style("pointer-events", "none")
 
-    // Edge Labels — posisi dihitung di renderPositions (sebelumnya tidak
-    // pernah diberi x/y sehingga semua menumpuk di titik 0,0).
+    const link = linkGroup.append("path")
+      .attr("class", "axon")
+      .attr("fill", "none")
+      .attr("stroke", (d) => edgeColorOf(d.label))
+      .attr("stroke-width", (d) => d.baseWidth)
+      .attr("stroke-linecap", "round")
+      .attr("stroke-dasharray", (d) => (d.dashed ? "4,4" : "none"))
+      .style("pointer-events", "none")
+
+    const bouton = linkGroup.append("circle")
+      .attr("class", "bouton")
+      .attr("r", 3.1)
+      .attr("fill", (d) => boutonColorOf(d.label))
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 1)
+      .style("pointer-events", "none")
+
     const linkText = linkGroup.append("text")
       .attr("class", "edge-label")
-      .attr("fill", (d) => {
-        if (d.label === 'contradicts') return markerColors.contradicts;
-        if (d.label === 'supports') return markerColors.supports;
-        if (d.label === 'expands_on') return markerColors.expands_on;
-        return "#9ca3af";
-      })
+      .attr("fill", (d) => boutonColorOf(d.label))
       .attr("font-size", "10px")
-      .attr("dy", -4)
+      .attr("dy", -6)
       .attr("text-anchor", "middle")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 3)
+      .attr("stroke-linejoin", "round")
+      .style("paint-order", "stroke")
       .style("pointer-events", "none")
       .style("opacity", "0")
-      .text((d) => d.label || "");
+      .text((d) => d.label || "")
 
-    // Nodes
+    // Pulsa sinyal menyusuri akson seperti potensial aksi.
+    const pulses = linkGroup
+      .filter((d) => !reducedMotion && pulseEdgeIds.has(d.id))
+      .append("circle")
+      .attr("class", "axon-pulse")
+      .attr("r", 2.2)
+      .attr("fill", "#111827")
+      .attr("opacity", 0.55)
+      .style("pointer-events", "none")
+    pulses.append("animateMotion")
+      .attr("dur", (d) => `${pulseDuration(Math.hypot(
+        (linkEndpoint(d.target).x ?? 0) - (linkEndpoint(d.source).x ?? 0),
+        (linkEndpoint(d.target).y ?? 0) - (linkEndpoint(d.source).y ?? 0)
+      ))}s`)
+      .attr("begin", (d) => `-${(hashSeed(d.id) % 40) / 10}s`)
+      .attr("repeatCount", "indefinite")
+
+    // Neuron: halo fokus, dendrit bercabang, soma bergradien dengan
+    // nukleus + inisial, label luar ber-halo putih.
     const node = g.append("g")
       .selectAll("g")
       .data(graphNodes)
@@ -545,30 +632,68 @@ export function KnowledgeGraphPage() {
 
     node.append("title").text((d) => d.label)
 
-    // Node circles — fill/stroke/radius akhir diatur refreshVisuals().
     node.append("circle")
-      .attr("class", "node-circle transition-all duration-200")
-      .attr("r", (d) => nodeRadiusOf(d))
-      .attr("fill", (d) => NODE_FILL[d.type] ?? "#6b7280")
+      .attr("class", "node-halo")
+      .attr("r", (d) => d.radius * 1.9)
+      .attr("fill", "#111827")
+      .attr("opacity", 0)
+      .style("pointer-events", "none")
+
+    node.append("path")
+      .attr("class", "dendrite-branchlets")
+      .attr("d", (d) => dendritePaths(d.id, d.radius).branchlets)
+      .attr("fill", "none")
+      .attr("stroke", (d) => nodeColorsOf(d.type).base)
+      .attr("stroke-opacity", 0.3)
+      .attr("stroke-width", 1)
+      .attr("stroke-linecap", "round")
+      .style("pointer-events", "none")
+
+    node.append("path")
+      .attr("class", "dendrite-primary")
+      .attr("d", (d) => dendritePaths(d.id, d.radius).primary)
+      .attr("fill", "none")
+      .attr("stroke", (d) => nodeColorsOf(d.type).base)
+      .attr("stroke-opacity", 0.36)
+      .attr("stroke-width", 1.7)
+      .attr("stroke-linecap", "round")
+      .style("pointer-events", "none")
+
+    const soma = node.append("g").attr("class", "soma")
+
+    soma.append("circle")
+      .attr("class", "node-circle")
+      .attr("r", (d) => d.radius)
+      .attr("fill", (d) => `url(#soma-${NODE_COLORS[d.type] ? d.type : 'default'})`)
       .attr("stroke", "#ffffff")
-      .attr("stroke-width", 2)
+      .attr("stroke-width", 1.5)
 
-    // Node icons/text (inisial di dalam lingkaran — tampil walau label disembunyikan)
-    node.append("text")
-      .attr("dy", 5)
+    soma.append("circle")
+      .attr("class", "nucleus")
+      .attr("r", (d) => d.radius * 0.52)
+      .attr("fill", "#111827")
+      .attr("opacity", 0.45)
+      .style("pointer-events", "none")
+
+    soma.append("text")
+      .attr("dy", "0.36em")
       .attr("text-anchor", "middle")
-      .attr("font-family", "FontAwesome")
       .attr("fill", "#ffffff")
-      .attr("font-size", (d) => d.type === 'concept' ? "18px" : "14px")
-      .text((d) => {
-         return d.label.substring(0, 1).toUpperCase();
-      })
+      .attr("font-family", "Inter, sans-serif")
+      .attr("font-weight", "600")
+      .attr("font-size", (d) => `${Math.max(9, d.radius * 0.85)}px`)
+      .style("pointer-events", "none")
+      .text((d) => d.label.substring(0, 1).toUpperCase())
 
-    // Node Labels (external) — halo putih (paint-order stroke) agar terbaca
-    // di atas garis/simpul lain; visibilitas diatur refreshVisuals().
+    // Area sentuh lebih besar dari soma agar mudah diketuk di mobile.
+    node.append("circle")
+      .attr("class", "node-hit")
+      .attr("r", (d) => Math.max(d.radius + 10, 22))
+      .attr("fill", "transparent")
+
     node.append("text")
       .attr("class", "node-label")
-      .attr("dy", (d) => (d.type === 'concept' ? 42 : 34))
+      .attr("dy", (d) => d.radius + 16)
       .attr("text-anchor", "middle")
       .attr("fill", "#4b5563")
       .attr("font-size", "12px")
@@ -581,11 +706,14 @@ export function KnowledgeGraphPage() {
       .style("opacity", "0")
       .text((d) => displayLabel(d))
 
-    // Sorot pencarian / simpul terpilih / hover + visibilitas label menurut zoom.
+    // Sorot pencarian / fokus (hover atau terpilih) + visibilitas label
+    // menurut zoom. Di luar fokus, neuron dan akson lain diredupkan agar
+    // jaringan yang relevan terbaca bersih.
     function refreshVisuals(): void {
       const term = searchTermRef.current.trim().toLowerCase()
       const selectedId = selectedNodeIdRef.current
       const hoveredId = hoveredNodeIdRef.current
+      const focusId = hoveredId ?? selectedId
       const k = currentZoomRef.current
       const important = new Set<string>()
       const addWithNeighbors = (id: string | null): void => {
@@ -598,22 +726,39 @@ export function KnowledgeGraphPage() {
       g.selectAll<SVGGElement, GraphNodeDatum>("g.graph-node").each(function (d) {
         const nodeG = d3.select(this)
         const matched = term !== "" && d.label.toLowerCase().includes(term)
-        const dimmed = term !== "" && !matched
+        const dimmed = (term !== "" && !matched) || (focusId !== null && !important.has(d.id))
         const isSelected = d.id === selectedId
-        const baseR = nodeRadiusOf(d)
-        nodeG
-          .select<SVGCircleElement>("circle.node-circle")
-          .attr("r", isSelected ? baseR + 4 : baseR)
-          .attr("fill", dimmed ? "#f3f4f6" : NODE_FILL[d.type] ?? "#6b7280")
+        const isFocus = d.id === focusId
+        nodeG.attr("opacity", dimmed ? 0.16 : 1)
+        nodeG.select<SVGCircleElement>("circle.node-halo")
+          .attr("opacity", isFocus || matched ? 0.08 : 0)
+        nodeG.select<SVGGElement>("g.soma")
+          .attr("transform", isSelected ? "scale(1.16)" : null)
+        nodeG.select<SVGCircleElement>("circle.node-circle")
           .attr("stroke", isSelected || matched ? "#111827" : "#ffffff")
-          .attr("stroke-width", isSelected ? 4 : matched ? 3 : 2)
+          .attr("stroke-width", isSelected ? 2.5 : matched ? 2 : 1.5)
+        nodeG.select<SVGPathElement>("path.dendrite-primary")
+          .attr("stroke-opacity", isFocus ? 0.8 : 0.36)
+        nodeG.select<SVGPathElement>("path.dendrite-branchlets")
+          .attr("stroke-opacity", isFocus ? 0.55 : 0.3)
         const showLabel = k >= LABEL_ZOOM_THRESHOLD || important.has(d.id) || matched
         nodeG
           .select<SVGTextElement>("text.node-label")
-          .attr("fill", dimmed ? "#d1d5db" : isSelected ? "#111827" : "#4b5563")
+          .attr("fill", isSelected ? "#111827" : "#4b5563")
           .attr("font-size", isSelected ? "14px" : "12px")
           .attr("font-weight", isSelected ? "700" : "500")
           .style("opacity", showLabel ? "1" : "0")
+      })
+      g.selectAll<SVGGElement, GraphLinkDatum>("g.edge-group").each(function (d) {
+        const edgeG = d3.select(this)
+        const connected = focusId !== null &&
+          (linkEndpoint(d.source).id === focusId || linkEndpoint(d.target).id === focusId)
+        const dimmed = focusId !== null && !connected
+        edgeG.attr("opacity", dimmed ? 0.06 : d.baseOpacity)
+        edgeG.select<SVGPathElement>("path.axon")
+          .attr("stroke-width", connected ? d.baseWidth + 0.7 : d.baseWidth)
+        edgeG.select<SVGCircleElement>("circle.axon-pulse")
+          .attr("opacity", connected ? 0.9 : 0.55)
       })
       g.selectAll<SVGTextElement, GraphLinkDatum>("text.edge-label")
         .style("opacity", k >= EDGE_LABEL_ZOOM_THRESHOLD ? "1" : "0")
@@ -622,18 +767,33 @@ export function KnowledgeGraphPage() {
     const renderPositions = (): void => {
       const w = graphRef.current?.clientWidth ?? width
       const h = graphRef.current?.clientHeight ?? height
-      link
-        .attr("x1", (d) => Math.max(20, Math.min(w - 20, linkEndpoint(d.source).x ?? 0)))
-        .attr("y1", (d) => Math.max(20, Math.min(h - 20, linkEndpoint(d.source).y ?? 0)))
-        .attr("x2", (d) => Math.max(20, Math.min(w - 20, linkEndpoint(d.target).x ?? 0)))
-        .attr("y2", (d) => Math.max(20, Math.min(h - 20, linkEndpoint(d.target).y ?? 0)))
+      const geometryOf = (d: GraphLinkDatum) => {
+        const s = linkEndpoint(d.source)
+        const t = linkEndpoint(d.target)
+        return axonGeometry(
+          { x: s.x ?? 0, y: s.y ?? 0 },
+          { x: t.x ?? 0, y: t.y ?? 0 },
+          s.radius,
+          t.radius,
+          d.curveSign
+        )
+      }
+      linkGroup.select<SVGPathElement>("path.axon-sheath")
+        .attr("d", (d) => geometryOf(d).path)
+      link.attr("d", (d) => geometryOf(d).path)
+      bouton
+        .attr("cx", (d) => geometryOf(d).bouton.x)
+        .attr("cy", (d) => geometryOf(d).bouton.y)
       linkText
-        .attr("x", (d) => ((linkEndpoint(d.source).x ?? 0) + (linkEndpoint(d.target).x ?? 0)) / 2)
-        .attr("y", (d) => ((linkEndpoint(d.source).y ?? 0) + (linkEndpoint(d.target).y ?? 0)) / 2)
+        .attr("x", (d) => geometryOf(d).midpoint.x)
+        .attr("y", (d) => geometryOf(d).midpoint.y)
+      pulses.select("animateMotion")
+        .attr("path", (d) => geometryOf(d).path)
       node
         .attr("transform", (d) => {
-          d.x = Math.max(30, Math.min(w - 30, d.x ?? cx))
-          d.y = Math.max(30, Math.min(h - 30, d.y ?? cy))
+          // Pagar longgar anti-lari; jangkar wilayah menjaga tetap di area.
+          d.x = Math.max(-w * 0.5, Math.min(w * 1.5, d.x ?? cx))
+          d.y = Math.max(-h * 0.5, Math.min(h * 1.5, d.y ?? cy))
           positionsRef.current.set(d.id, { x: d.x, y: d.y })
           return `translate(${d.x},${d.y})`
         })
@@ -645,19 +805,19 @@ export function KnowledgeGraphPage() {
       let maxX = -Infinity
       let maxY = -Infinity
       graphNodes.forEach((d) => {
-        const r = nodeRadiusOf(d)
+        const reach = dendriteReach(d.radius)
         const halfLabel = measureLabelWidth(displayLabel(d)) / 2
         const x = d.x ?? cx
         const y = d.y ?? cy
-        minX = Math.min(minX, x - Math.max(r, halfLabel) - 8)
-        maxX = Math.max(maxX, x + Math.max(r, halfLabel) + 8)
-        minY = Math.min(minY, y - r - 8)
-        maxY = Math.max(maxY, y + r + 26)
+        minX = Math.min(minX, x - Math.max(reach, halfLabel) - 6)
+        maxX = Math.max(maxX, x + Math.max(reach, halfLabel) + 6)
+        minY = Math.min(minY, y - reach - 6)
+        maxY = Math.max(maxY, y + Math.max(reach, d.radius + 26) + 6)
       })
       return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
     }
 
-    // Zoom-to-fit dari bounding box simpul (termasuk radius & label).
+    // Zoom-to-fit dari bounding box neuron (termasuk dendrit & label).
     const fitToView = (animate: boolean): void => {
       const el = graphRef.current
       const svgEl = svgRef.current
@@ -895,7 +1055,7 @@ export function KnowledgeGraphPage() {
               </p>
             </div>
           ) : viewMode === 'graph' ? (
-            <div className="flex-1 relative w-full h-full bg-gray-50/50" ref={graphRef}>
+            <div className="flex-1 relative w-full h-full" style={{ background: "radial-gradient(circle at 50% 42%, #ffffff 0%, #f3f4f6 78%)" }} ref={graphRef}>
               <svg ref={svgRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
             </div>
           ) : (
